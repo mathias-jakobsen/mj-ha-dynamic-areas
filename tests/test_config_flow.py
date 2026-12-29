@@ -155,6 +155,57 @@ class TestConfigAndSubentryFlows(unittest.IsolatedAsyncioTestCase):
             existing_sub.data[CONF_ZONE_AREA_IDS], ["living", "kitchen", "entrance"]
         )
 
+    async def test_scope_entity_pickers_filter_to_area_and_global_helpers(self) -> None:
+        from custom_components.dynamic_areas.config_flow import _collect_scoped_entities
+        from tests.ha_stubs import StubDeviceEntry, StubEntityEntry
+
+        self.hass.device_registry.add(StubDeviceEntry(id="dev_living", area_id="living"))
+        self.hass.device_registry.add(StubDeviceEntry(id="dev_kitchen", area_id="kitchen"))
+        self.hass.entity_registry.add(
+            StubEntityEntry(entity_id="binary_sensor.living_door", device_id="dev_living")
+        )
+        self.hass.entity_registry.add(
+            StubEntityEntry(entity_id="binary_sensor.kitchen_door", device_id="dev_kitchen")
+        )
+        self.hass.entity_registry.add(
+            StubEntityEntry(entity_id="input_select.house_mode", area_id=None)
+        )
+        self.hass.entity_registry.add(
+            StubEntityEntry(entity_id="schedule.daytime", area_id=None)
+        )
+
+        # Strict area scoping excludes other rooms and global unassigned entities
+        strict_triggers = _collect_scoped_entities(
+            self.hass,
+            frozenset({"living"}),
+            domains=("binary_sensor", "input_boolean"),
+            include_unassigned=False,
+        )
+        self.assertEqual(strict_triggers, ["binary_sensor.living_door"])
+
+        # Pause/schedule scoping includes living + global unassigned helpers, excludes kitchen
+        pause_candidates = _collect_scoped_entities(
+            self.hass,
+            frozenset({"living"}),
+            domains=("binary_sensor", "input_select"),
+            include_unassigned=True,
+        )
+        self.assertEqual(
+            pause_candidates,
+            ["binary_sensor.living_door", "input_select.house_mode"],
+        )
+
+        schedule_candidates = _collect_scoped_entities(
+            self.hass,
+            frozenset({"living"}),
+            domains=("schedule", "binary_sensor"),
+            include_unassigned=True,
+        )
+        self.assertEqual(
+            schedule_candidates,
+            ["binary_sensor.living_door", "schedule.daytime"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

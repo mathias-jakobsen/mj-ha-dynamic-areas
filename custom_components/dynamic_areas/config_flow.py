@@ -16,7 +16,12 @@ from homeassistant.config_entries import (
     SubentryFlowResult,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import floor_registry as fr, label_registry as lr
+from homeassistant.helpers import (
+    device_registry as dr,
+    entity_registry as er,
+    floor_registry as fr,
+    label_registry as lr,
+)
 from homeassistant.helpers.selector import (
     AreaSelector,
     AreaSelectorConfig,
@@ -97,6 +102,7 @@ from .const import (
     SUBENTRY_TYPE_ZONE,
 )
 from .manager import DynamicAreasManager
+from .registry import _iter_registry_items, _resolve_device_chain
 
 CONF_TARGET_SCOPE = "target_scope"
 MODE_ENTITY_DOMAINS = ["input_select", "select", "input_boolean", "binary_sensor", "switch"]
@@ -234,6 +240,58 @@ def _build_floor_selector(
             mode=SelectSelectorMode.DROPDOWN,
         )
     )
+
+
+def _collect_scoped_entities(
+    hass: HomeAssistant,
+    member_area_ids: frozenset[str],
+    *,
+    domains: tuple[str, ...],
+    include_unassigned: bool = False,
+    always_include: list[str] | tuple[str, ...] = (),
+) -> list[str]:
+    """Collect candidate entity IDs scoped to an area/zone (optionally plus unassigned global entities)."""
+    ent_reg = er.async_get(hass)
+    dev_reg = dr.async_get(hass)
+    domain_set = set(domains)
+    candidates: set[str] = set()
+    registered_ids: set[str] = set()
+
+    for reg_entry in _iter_registry_items(ent_reg, "entities"):
+        entity_id: str = reg_entry.entity_id
+        registered_ids.add(entity_id)
+        if getattr(reg_entry, "disabled_by", None) is not None:
+            continue
+        if getattr(reg_entry, "platform", None) == DOMAIN:
+            continue
+        domain_name = entity_id.split(".", 1)[0]
+        if domain_name not in domain_set:
+            continue
+
+        dev_area_id, _dev_labels, dev_disabled = _resolve_device_chain(
+            getattr(reg_entry, "device_id", None), dev_reg
+        )
+        if dev_disabled:
+            continue
+
+        effective_area_id = getattr(reg_entry, "area_id", None) or dev_area_id
+        if effective_area_id in member_area_ids:
+            candidates.add(entity_id)
+        elif include_unassigned and not effective_area_id:
+            candidates.add(entity_id)
+
+    # Also include state-only (YAML) entities with no registry entry when unassigned entities are allowed
+    if include_unassigned:
+        for domain_name in domains:
+            for state in hass.states.async_all(domain_name):
+                if state.entity_id not in registered_ids:
+                    candidates.add(state.entity_id)
+
+    for saved in always_include:
+        if isinstance(saved, str) and saved.strip():
+            candidates.add(saved.strip())
+
+    return sorted(candidates)
 
 
 def _claimed_areas_by_other_zones(
@@ -878,34 +936,88 @@ class DynamicAreasOptionsFlow(OptionsFlow):
         local_pause_states = list(
             local.get(CONF_PAUSE_STATES, DEFAULT_LOCAL_PAUSE_STATES)
         )
+        manager = getattr(self.config_entry, "runtime_data", None)
+        scope = (
+            manager.get_scope(scope_key)
+            if isinstance(manager, DynamicAreasManager)
+            else None
+        )
+        member_areas = frozenset(scope.member_area_ids) if scope is not None else frozenset()
+
+        cur_turn_on_only = list(local.get(CONF_TURN_ON_ONLY_ENTITIES, []))
+        cur_extra_occ = list(local.get(CONF_EXTRA_OCCUPANCY_ENTITIES, []))
+        cur_pause = _normalize_optional_str(local.get(CONF_PAUSE_ENTITY))
+        cur_schedule = _normalize_optional_str(local.get(CONF_SCHEDULE_ENTITY))
+        cur_excluded = list(local.get(CONF_EXCLUDED_ENTITIES, []))
+
+        turn_on_only_cfg: dict[str, Any] = {
+            "domain": ["binary_sensor", "input_boolean"],
+            "multiple": True,
+        }
+        extra_occ_cfg: dict[str, Any] = {
+            "domain": ["binary_sensor", "media_player", "input_boolean"],
+            "multiple": True,
+        }
+        pause_cfg: dict[str, Any] = {"domain": MODE_ENTITY_DOMAINS}
+        schedule_cfg: dict[str, Any] = {"domain": SCHEDULE_DOMAINS}
+        excluded_cfg: dict[str, Any] = {"multiple": True}
+
+        if member_areas:
+            turn_on_only_cfg["include_entities"] = _collect_scoped_entities(
+                self.hass,
+                member_areas,
+                domains=("binary_sensor", "input_boolean"),
+                include_unassigned=False,
+                always_include=cur_turn_on_only,
+            )
+            extra_occ_cfg["include_entities"] = _collect_scoped_entities(
+                self.hass,
+                member_areas,
+                domains=("binary_sensor", "media_player", "input_boolean"),
+                include_unassigned=False,
+                always_include=cur_extra_occ,
+            )
+            pause_cfg["include_entities"] = _collect_scoped_entities(
+                self.hass,
+                member_areas,
+                domains=tuple(MODE_ENTITY_DOMAINS),
+                include_unassigned=True,
+                always_include=[cur_pause] if cur_pause else (),
+            )
+            schedule_cfg["include_entities"] = _collect_scoped_entities(
+                self.hass,
+                member_areas,
+                domains=tuple(SCHEDULE_DOMAINS),
+                include_unassigned=True,
+                always_include=[cur_schedule] if cur_schedule else (),
+            )
+            excluded_cfg["include_entities"] = _collect_scoped_entities(
+                self.hass,
+                member_areas,
+                domains=("light", "binary_sensor", "sensor"),
+                include_unassigned=False,
+                always_include=cur_excluded,
+            )
+
         schema = vol.Schema(
             {
                 vol.Optional(
                     CONF_TURN_ON_ONLY_ENTITIES,
-                    default=list(local.get(CONF_TURN_ON_ONLY_ENTITIES, [])),
-                ): EntitySelector(
-                    EntitySelectorConfig(
-                        domain=["binary_sensor", "input_boolean"], multiple=True
-                    )
-                ),
+                    default=cur_turn_on_only,
+                ): EntitySelector(EntitySelectorConfig(**turn_on_only_cfg)),
                 vol.Optional(
                     CONF_EXTRA_OCCUPANCY_ENTITIES,
-                    default=list(local.get(CONF_EXTRA_OCCUPANCY_ENTITIES, [])),
-                ): EntitySelector(
-                    EntitySelectorConfig(
-                        domain=["binary_sensor", "media_player", "input_boolean"],
-                        multiple=True,
-                    )
-                ),
+                    default=cur_extra_occ,
+                ): EntitySelector(EntitySelectorConfig(**extra_occ_cfg)),
                 _optional_field(
-                    CONF_PAUSE_ENTITY, local.get(CONF_PAUSE_ENTITY)
-                ): EntitySelector(EntitySelectorConfig(domain=MODE_ENTITY_DOMAINS)),
+                    CONF_PAUSE_ENTITY, cur_pause
+                ): EntitySelector(EntitySelectorConfig(**pause_cfg)),
                 vol.Optional(
                     CONF_PAUSE_STATES, default=local_pause_states
                 ): SelectSelector(
                     SelectSelectorConfig(
                         options=_suggest_entity_states(
-                            self.hass, local.get(CONF_PAUSE_ENTITY), local_pause_states
+                            self.hass, cur_pause, local_pause_states
                         ),
                         multiple=True,
                         custom_value=True,
@@ -913,12 +1025,12 @@ class DynamicAreasOptionsFlow(OptionsFlow):
                     )
                 ),
                 _optional_field(
-                    CONF_SCHEDULE_ENTITY, local.get(CONF_SCHEDULE_ENTITY)
-                ): EntitySelector(EntitySelectorConfig(domain=SCHEDULE_DOMAINS)),
+                    CONF_SCHEDULE_ENTITY, cur_schedule
+                ): EntitySelector(EntitySelectorConfig(**schedule_cfg)),
                 vol.Optional(
                     CONF_EXCLUDED_ENTITIES,
-                    default=list(local.get(CONF_EXCLUDED_ENTITIES, [])),
-                ): EntitySelector(EntitySelectorConfig(multiple=True)),
+                    default=cur_excluded,
+                ): EntitySelector(EntitySelectorConfig(**excluded_cfg)),
             }
         )
         return self.async_show_form(

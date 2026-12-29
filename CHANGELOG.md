@@ -2,6 +2,11 @@
 
 All notable changes to Dynamic Areas are documented in this file.
 
+## [v1.0.0-beta05] - 2026-12-29
+
+### Improved
+- **Scoped entity pickers in Area and zone entity bindings:** Filtered **Excluded entities**, **Turn-on-only trigger entities**, and **Additional occupancy entities** strictly to entities belonging to the selected area or zone, and filtered **Local pause entity** and **Active schedule entity** to the selected area/zone plus unassigned global helpers (excluding unrelated rooms).
+
 ## [v1.0.0-beta04] - 2026-12-29
 
 ### Added
