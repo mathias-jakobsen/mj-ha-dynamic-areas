@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import (
     DOMAIN,
@@ -42,9 +45,31 @@ def build_scope_device_info(
     }
     if scope.scope_key != HOUSE_SCOPE_KEY:
         info_kwargs["via_device"] = hub_identifier
-    if scope.scope_type == SCOPE_AREA and scope.name:
-        info_kwargs["suggested_area"] = scope.name
     return DeviceInfo(**info_kwargs)  # type: ignore[arg-type]
+
+
+def add_entities_grouped_by_subentry(
+    async_add_entities: AddEntitiesCallback,
+    entities: Sequence[DynamicAreasScopeEntity],
+) -> None:
+    """Add entities grouped by config_subentry_id so Zone devices attach to their subentry."""
+    if not entities:
+        return
+    grouped: dict[str | None, list[DynamicAreasScopeEntity]] = {}
+    for entity in entities:
+        scope = entity.scope
+        subentry_id = (
+            scope.scope_id
+            if scope is not None and scope.scope_type == SCOPE_ZONE
+            else None
+        )
+        grouped.setdefault(subentry_id, []).append(entity)
+
+    for subentry_id, batch in grouped.items():
+        if subentry_id is None:
+            async_add_entities(batch)
+        else:
+            async_add_entities(batch, config_subentry_id=subentry_id)
 
 
 class DynamicAreasScopeEntity(Entity):

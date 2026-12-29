@@ -1,17 +1,23 @@
-"""Everyday auto-lighting and presence-hold switch platform for Dynamic Areas."""
+"""Everyday and CONFIG switch platform for Dynamic Areas."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import DynamicAreasConfigEntry
-from .const import CONF_AUTO_LIGHTING_ENABLED, CONF_PRESENCE_HOLD
-from .entity import DynamicAreasScopeEntity
+from .const import (
+    CONF_AUTO_LIGHTING_ENABLED,
+    CONF_BLOCK_IF_ANY_LIGHT_ON,
+    CONF_PRESENCE_HOLD,
+)
+from .entity import DynamicAreasScopeEntity, add_entities_grouped_by_subentry
 from .manager import DynamicAreasManager
+from .number import scope_is_lighting_controller
 
 PARALLEL_UPDATES = 0
 
@@ -21,15 +27,15 @@ async def async_setup_entry(
     entry: DynamicAreasConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up auto-lighting and presence-hold switches for active lighting scopes."""
+    """Set up auto-lighting, presence-hold, and block-when-lit switches for active lighting scopes."""
     manager = entry.runtime_data
     added_keys: set[tuple[str, str]] = set()
 
     @callback
     def _sync_entities() -> None:
-        new_entities: list[SwitchEntity] = []
-        for scope_key, scope in manager.topology.scopes.items():
-            if not scope.is_lighting_controller or not scope.light_groups:
+        new_entities: list[DynamicAreasScopeEntity] = []
+        for scope_key in manager.topology.scopes:
+            if not scope_is_lighting_controller(manager, scope_key):
                 continue
             if (scope_key, "auto_lighting") not in added_keys:
                 added_keys.add((scope_key, "auto_lighting"))
@@ -37,8 +43,12 @@ async def async_setup_entry(
             if (scope_key, "presence_hold") not in added_keys:
                 added_keys.add((scope_key, "presence_hold"))
                 new_entities.append(DynamicAreasPresenceHoldSwitch(manager, scope_key))
-        if new_entities:
-            async_add_entities(new_entities)
+            if (scope_key, CONF_BLOCK_IF_ANY_LIGHT_ON) not in added_keys:
+                added_keys.add((scope_key, CONF_BLOCK_IF_ANY_LIGHT_ON))
+                new_entities.append(
+                    DynamicAreasBlockIfAnyLightOnSwitch(manager, scope_key)
+                )
+        add_entities_grouped_by_subentry(async_add_entities, new_entities)
 
     _sync_entities()
     manager.register_platform_sync_callback(_sync_entities)
@@ -94,3 +104,36 @@ class DynamicAreasPresenceHoldSwitch(DynamicAreasScopeEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Release presence hold."""
         await self.manager.async_set_option(self.scope_key, CONF_PRESENCE_HOLD, False)
+
+
+class DynamicAreasBlockIfAnyLightOnSwitch(DynamicAreasScopeEntity, SwitchEntity):
+    """CONFIG switch blocking automatic turn-on when any light in the scope is already on."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_translation_key = "block_if_any_light_on"
+    _attr_icon = "mdi:lightbulb-alert-outline"
+
+    def __init__(self, manager: DynamicAreasManager, scope_key: str) -> None:
+        """Initialize the block-if-any-light-on CONFIG switch."""
+        super().__init__(manager, scope_key, f"config_{CONF_BLOCK_IF_ANY_LIGHT_ON}")
+
+    @property
+    def is_on(self) -> bool:
+        """Return True if automatic turn-on is blocked when any light is already on."""
+        return bool(
+            self.manager.get_scope_local_option(
+                self.scope_key, CONF_BLOCK_IF_ANY_LIGHT_ON, False
+            )
+        )
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Enable block-if-any-light-on."""
+        await self.manager.async_set_option(
+            self.scope_key, CONF_BLOCK_IF_ANY_LIGHT_ON, True
+        )
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Disable block-if-any-light-on."""
+        await self.manager.async_set_option(
+            self.scope_key, CONF_BLOCK_IF_ANY_LIGHT_ON, False
+        )

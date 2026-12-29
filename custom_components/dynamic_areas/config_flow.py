@@ -35,16 +35,12 @@ from homeassistant.helpers.selector import (
     SelectSelectorConfig,
     SelectSelectorMode,
     TextSelector,
-    TimeSelector,
 )
 
 from .const import (
     AGGREGATION_METHODS,
     CONF_ACCENT_LIGHTS_LABEL,
-    CONF_ACTIVE_AFTER,
-    CONF_ACTIVE_BEFORE,
     CONF_AUTO_RESET_PRESENCE_HOLD,
-    CONF_BLOCK_IF_ANY_LIGHT_ON,
     CONF_CREATE_ROLE_LIGHT_GROUPS,
     CONF_EXCLUDED_AREAS,
     CONF_EXCLUDED_ENTITIES,
@@ -855,9 +851,6 @@ class DynamicAreasOptionsFlow(OptionsFlow):
         if user_input is not None:
             local.update(
                 {
-                    CONF_BLOCK_IF_ANY_LIGHT_ON: bool(
-                        user_input.get(CONF_BLOCK_IF_ANY_LIGHT_ON, False)
-                    ),
                     CONF_TURN_ON_ONLY_ENTITIES: list(
                         user_input.get(CONF_TURN_ON_ONLY_ENTITIES, [])
                     ),
@@ -873,15 +866,6 @@ class DynamicAreasOptionsFlow(OptionsFlow):
                     CONF_SCHEDULE_ENTITY: _normalize_optional_str(
                         user_input.get(CONF_SCHEDULE_ENTITY)
                     ),
-                    CONF_ACTIVE_AFTER: _normalize_optional_str(
-                        user_input.get(CONF_ACTIVE_AFTER)
-                    ),
-                    CONF_ACTIVE_BEFORE: _normalize_optional_str(
-                        user_input.get(CONF_ACTIVE_BEFORE)
-                    ),
-                    CONF_SLEEP_BEHAVIOR: _normalize_optional_str(
-                        user_input.get(CONF_SLEEP_BEHAVIOR)
-                    ),
                     CONF_EXCLUDED_ENTITIES: list(
                         user_input.get(CONF_EXCLUDED_ENTITIES, [])
                     ),
@@ -896,10 +880,6 @@ class DynamicAreasOptionsFlow(OptionsFlow):
         )
         schema = vol.Schema(
             {
-                vol.Optional(
-                    CONF_BLOCK_IF_ANY_LIGHT_ON,
-                    default=bool(local.get(CONF_BLOCK_IF_ANY_LIGHT_ON, False)),
-                ): BooleanSelector(),
                 vol.Optional(
                     CONF_TURN_ON_ONLY_ENTITIES,
                     default=list(local.get(CONF_TURN_ON_ONLY_ENTITIES, [])),
@@ -935,21 +915,6 @@ class DynamicAreasOptionsFlow(OptionsFlow):
                 _optional_field(
                     CONF_SCHEDULE_ENTITY, local.get(CONF_SCHEDULE_ENTITY)
                 ): EntitySelector(EntitySelectorConfig(domain=SCHEDULE_DOMAINS)),
-                _optional_field(
-                    CONF_ACTIVE_AFTER, local.get(CONF_ACTIVE_AFTER)
-                ): TimeSelector(),
-                _optional_field(
-                    CONF_ACTIVE_BEFORE, local.get(CONF_ACTIVE_BEFORE)
-                ): TimeSelector(),
-                _optional_field(
-                    CONF_SLEEP_BEHAVIOR, local.get(CONF_SLEEP_BEHAVIOR)
-                ): SelectSelector(
-                    SelectSelectorConfig(
-                        options=list(SLEEP_BEHAVIORS),
-                        translation_key="sleep_behavior",
-                        mode=SelectSelectorMode.DROPDOWN,
-                    )
-                ),
                 vol.Optional(
                     CONF_EXCLUDED_ENTITIES,
                     default=list(local.get(CONF_EXCLUDED_ENTITIES, [])),

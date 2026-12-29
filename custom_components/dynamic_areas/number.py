@@ -26,10 +26,9 @@ from .const import (
     MIN_BRIGHT_DELAY_SECONDS,
     MIN_CLEAR_DELAY_SECONDS,
     MIN_DARK_THRESHOLD_LUX,
-    SCOPE_FLOOR,
     SCOPE_HOUSE,
 )
-from .entity import DynamicAreasScopeEntity
+from .entity import DynamicAreasScopeEntity, add_entities_grouped_by_subentry
 from .manager import DynamicAreasManager
 
 PARALLEL_UPDATES = 0
@@ -88,14 +87,22 @@ NUMBER_SPECS: tuple[ConfigNumberSpec, ...] = (
 )
 
 
-def scope_supports_config_entities(manager: DynamicAreasManager, scope_key: str) -> bool:
-    """Return True if a scope should expose cascading CONFIG threshold entities."""
+def scope_is_lighting_controller(manager: DynamicAreasManager, scope_key: str) -> bool:
+    """Return True if a scope actively controls automatic lighting (Zone or unclaimed Area with lights)."""
     scope = manager.get_scope(scope_key)
     if scope is None:
         return False
-    if scope.scope_type in (SCOPE_HOUSE, SCOPE_FLOOR):
-        return True
     return scope.is_lighting_controller and bool(scope.light_groups)
+
+
+def scope_supports_config_entities(manager: DynamicAreasManager, scope_key: str) -> bool:
+    """Return True if a scope should expose cascading CONFIG threshold entities (House + controllers, never Floors)."""
+    scope = manager.get_scope(scope_key)
+    if scope is None:
+        return False
+    if scope.scope_type == SCOPE_HOUSE:
+        return True
+    return scope_is_lighting_controller(manager, scope_key)
 
 
 async def async_setup_entry(
@@ -103,7 +110,7 @@ async def async_setup_entry(
     entry: DynamicAreasConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up cascading CONFIG number entities for House, Floors, Zones, and Areas."""
+    """Set up cascading CONFIG number entities for House, Zones, and active Areas."""
     manager = entry.runtime_data
     added_keys: set[tuple[str, str]] = set()
 
@@ -119,8 +126,7 @@ async def async_setup_entry(
                     continue
                 added_keys.add(pair)
                 new_entities.append(DynamicAreasConfigNumber(manager, scope_key, spec))
-        if new_entities:
-            async_add_entities(new_entities)
+        add_entities_grouped_by_subentry(async_add_entities, new_entities)
 
     _sync_entities()
     manager.register_platform_sync_callback(_sync_entities)

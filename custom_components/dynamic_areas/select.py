@@ -1,4 +1,4 @@
-"""Cascading CONFIG select platform for Dynamic Areas."""
+"""Cascading and local CONFIG select platform for Dynamic Areas."""
 
 from __future__ import annotations
 
@@ -14,40 +14,67 @@ from . import DynamicAreasConfigEntry
 from .const import (
     ATTR_INHERITED_FROM,
     ATTR_IS_INHERITED,
-    CONF_NO_LUX_BEHAVIOR,
+    CONF_DARKNESS_MODE,
+    CONF_SCHEDULE_MODE,
+    CONF_SLEEP_BEHAVIOR,
     CONF_TURN_OFF_SCOPE,
-    NO_LUX_BEHAVIORS,
+    DARKNESS_MODES,
+    DEFAULT_SCHEDULE_MODE,
+    SCHEDULE_MODES,
+    SLEEP_BEHAVIORS,
     TURN_OFF_SCOPES,
 )
-from .entity import DynamicAreasScopeEntity
+from .entity import DynamicAreasScopeEntity, add_entities_grouped_by_subentry
 from .manager import DynamicAreasManager
-from .number import scope_supports_config_entities
+from .number import scope_is_lighting_controller, scope_supports_config_entities
 
 PARALLEL_UPDATES = 0
 
 
 @dataclass(frozen=True)
 class ConfigSelectSpec:
-    """Metadata specification for one cascading CONFIG select entity."""
+    """Metadata specification for one CONFIG select entity."""
 
     option_key: str
     translation_key: str
     icon: str
     options: tuple[str, ...]
+    is_inheritable: bool = True
+    default_value: str | None = None
 
 
-SELECT_SPECS: tuple[ConfigSelectSpec, ...] = (
+INHERITABLE_SELECT_SPECS: tuple[ConfigSelectSpec, ...] = (
+    ConfigSelectSpec(
+        option_key=CONF_DARKNESS_MODE,
+        translation_key="darkness_mode",
+        icon="mdi:theme-light-dark",
+        options=DARKNESS_MODES,
+        is_inheritable=True,
+    ),
     ConfigSelectSpec(
         option_key=CONF_TURN_OFF_SCOPE,
         translation_key="turn_off_scope",
         icon="mdi:lightbulb-off-outline",
         options=TURN_OFF_SCOPES,
+        is_inheritable=True,
     ),
     ConfigSelectSpec(
-        option_key=CONF_NO_LUX_BEHAVIOR,
-        translation_key="no_lux_behavior",
-        icon="mdi:theme-light-dark",
-        options=NO_LUX_BEHAVIORS,
+        option_key=CONF_SLEEP_BEHAVIOR,
+        translation_key="sleep_behavior",
+        icon="mdi:weather-night",
+        options=SLEEP_BEHAVIORS,
+        is_inheritable=True,
+    ),
+)
+
+LOCAL_SELECT_SPECS: tuple[ConfigSelectSpec, ...] = (
+    ConfigSelectSpec(
+        option_key=CONF_SCHEDULE_MODE,
+        translation_key="schedule_mode",
+        icon="mdi:calendar-clock",
+        options=SCHEDULE_MODES,
+        is_inheritable=False,
+        default_value=DEFAULT_SCHEDULE_MODE,
     ),
 )
 
@@ -57,7 +84,7 @@ async def async_setup_entry(
     entry: DynamicAreasConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up cascading CONFIG select entities."""
+    """Set up cascading and local CONFIG select entities."""
     manager = entry.runtime_data
     added_keys: set[tuple[str, str]] = set()
 
@@ -65,23 +92,32 @@ async def async_setup_entry(
     def _sync_entities() -> None:
         new_entities: list[DynamicAreasConfigSelect] = []
         for scope_key in manager.topology.scopes:
-            if not scope_supports_config_entities(manager, scope_key):
-                continue
-            for spec in SELECT_SPECS:
-                pair = (scope_key, spec.option_key)
-                if pair in added_keys:
-                    continue
-                added_keys.add(pair)
-                new_entities.append(DynamicAreasConfigSelect(manager, scope_key, spec))
-        if new_entities:
-            async_add_entities(new_entities)
+            if scope_supports_config_entities(manager, scope_key):
+                for spec in INHERITABLE_SELECT_SPECS:
+                    pair = (scope_key, spec.option_key)
+                    if pair in added_keys:
+                        continue
+                    added_keys.add(pair)
+                    new_entities.append(
+                        DynamicAreasConfigSelect(manager, scope_key, spec)
+                    )
+            if scope_is_lighting_controller(manager, scope_key):
+                for spec in LOCAL_SELECT_SPECS:
+                    pair = (scope_key, spec.option_key)
+                    if pair in added_keys:
+                        continue
+                    added_keys.add(pair)
+                    new_entities.append(
+                        DynamicAreasConfigSelect(manager, scope_key, spec)
+                    )
+        add_entities_grouped_by_subentry(async_add_entities, new_entities)
 
     _sync_entities()
     manager.register_platform_sync_callback(_sync_entities)
 
 
 class DynamicAreasConfigSelect(DynamicAreasScopeEntity, SelectEntity):
-    """Live-persisted cascading CONFIG select entity with inheritance metadata."""
+    """Live-persisted CONFIG select entity (cascading or local)."""
 
     _attr_entity_category = EntityCategory.CONFIG
 
@@ -91,7 +127,7 @@ class DynamicAreasConfigSelect(DynamicAreasScopeEntity, SelectEntity):
         scope_key: str,
         spec: ConfigSelectSpec,
     ) -> None:
-        """Initialize the cascading CONFIG select entity."""
+        """Initialize the CONFIG select entity."""
         super().__init__(manager, scope_key, f"config_{spec.option_key}")
         self._spec = spec
         self._attr_translation_key = spec.translation_key
@@ -100,13 +136,22 @@ class DynamicAreasConfigSelect(DynamicAreasScopeEntity, SelectEntity):
 
     @property
     def current_option(self) -> str | None:
-        """Return effective (inherited or locally overridden) option."""
-        resolved = self.manager.resolve_option(self.scope_key, self._spec.option_key)
-        return str(resolved.value) if resolved.value is not None else None
+        """Return effective (inherited or local) option."""
+        if self._spec.is_inheritable:
+            resolved = self.manager.resolve_option(self.scope_key, self._spec.option_key)
+            return str(resolved.value) if resolved.value is not None else None
+        if self._spec.option_key == CONF_SCHEDULE_MODE:
+            return self.manager.get_schedule_mode(self.scope_key)
+        val = self.manager.get_scope_local_option(
+            self.scope_key, self._spec.option_key, self._spec.default_value
+        )
+        return str(val) if val is not None else self._spec.default_value
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Expose live inheritance provenance."""
+        """Expose live inheritance provenance for inheritable selects."""
+        if not self._spec.is_inheritable:
+            return {}
         resolved = self.manager.resolve_option(self.scope_key, self._spec.option_key)
         return {
             ATTR_IS_INHERITED: resolved.is_inherited,

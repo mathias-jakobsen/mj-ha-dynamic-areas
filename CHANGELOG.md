@@ -2,6 +2,20 @@
 
 All notable changes to Dynamic Areas are documented in this file.
 
+## [v1.0.0-beta04] - 2026-12-29
+
+### Added
+- **Live CONFIG entities for schedule, sleep, darkness, and turn-on guard:** Added native `TimeEntity` (`Active after`, `Active before`), `SelectEntity` (`Darkness mode`, `Sleep lighting behavior`, `Active schedule`), and `SwitchEntity` (`Block turn-on when any light is on`) configuration entities directly on lighting controllers (with `House` cascading defaults for `Darkness mode` and `Sleep lighting behavior`).
+
+### Changed
+- **Cleaner floor devices:** Removed `CONFIG` entities from `Floor` scopes so floors stay clean aggregates while `House` retains global cascading defaults (`House -> Zone/Area`).
+- **Clean entity IDs in Home Assistant 2026.12+:** Removed `suggested_area` from Dynamic Areas service devices to prevent duplicated area prefixes (`light.bathroom_bathroom_lights`) and avoid double-firing native `area_id` or Assist light calls.
+- **Focused Options Flow:** Simplified per-scope options to entity-binding fields only (triggers, pause entities, schedules, exclusions), since thresholds, modes, and time windows are now live `CONFIG` entities.
+
+### Fixed
+- **Zone subentry device attachment:** Passed `config_subentry_id` when registering Zone entities across all platforms so each Zone device and its entities appear directly under its Zone subentry.
+- **Automatic orphan entity cleanup:** Automatically removes stale area controller and configuration entities from Home Assistant's entity registry when an area is claimed by a custom Zone or removed from topology.
+
 ## [v1.0.0-beta03] - 2026-12-29
 
 ### Fixed

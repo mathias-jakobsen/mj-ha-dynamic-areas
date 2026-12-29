@@ -9,9 +9,9 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import DynamicAreasConfigEntry
 from .const import HOUSE_SCOPE_KEY
-from .entity import DynamicAreasScopeEntity
+from .entity import DynamicAreasScopeEntity, add_entities_grouped_by_subentry
 from .manager import DynamicAreasManager
-from .number import scope_supports_config_entities
+from .number import scope_is_lighting_controller
 
 PARALLEL_UPDATES = 0
 
@@ -21,7 +21,7 @@ async def async_setup_entry(
     entry: DynamicAreasConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up reset-to-inherited CONFIG buttons for Floor, Zone, and Area scopes."""
+    """Set up reset-to-inherited CONFIG buttons for Zone and Area lighting controllers."""
     manager = entry.runtime_data
     added_keys: set[str] = set()
 
@@ -31,12 +31,11 @@ async def async_setup_entry(
         for scope_key in manager.topology.scopes:
             if scope_key == HOUSE_SCOPE_KEY or scope_key in added_keys:
                 continue
-            if not scope_supports_config_entities(manager, scope_key):
+            if not scope_is_lighting_controller(manager, scope_key):
                 continue
             added_keys.add(scope_key)
             new_entities.append(DynamicAreasResetOverridesButton(manager, scope_key))
-        if new_entities:
-            async_add_entities(new_entities)
+        add_entities_grouped_by_subentry(async_add_entities, new_entities)
 
     _sync_entities()
     manager.register_platform_sync_callback(_sync_entities)

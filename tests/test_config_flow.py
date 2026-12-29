@@ -25,10 +25,10 @@ from custom_components.dynamic_areas.config_flow import (  # noqa: E402
     DynamicAreasZoneSubentryFlow,
 )
 from custom_components.dynamic_areas.const import (  # noqa: E402
-    CONF_BLOCK_IF_ANY_LIGHT_ON,
     CONF_EXCLUDED_AREAS,
     CONF_FALLBACK_LIGHTING_ENABLED,
     CONF_MAIN_LIGHTS_LABEL,
+    CONF_PAUSE_ENTITY,
     CONF_SCOPE_OVERRIDES,
     CONF_SLEEP_ENTITY,
     CONF_ZONE_AREA_IDS,
@@ -104,12 +104,15 @@ class TestConfigAndSubentryFlows(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(fallback["data"][CONF_FALLBACK_LIGHTING_ENABLED])
 
-        # Scope rules step
+        # Scope entity bindings step
         scope_form = await opts.async_step_scope_select({CONF_TARGET_SCOPE: "area:living"})
         self.assertEqual(scope_form["step_id"], "scope_rules")
-        saved_scope = await opts.async_step_scope_rules({CONF_BLOCK_IF_ANY_LIGHT_ON: True})
-        self.assertTrue(
-            saved_scope["data"][CONF_SCOPE_OVERRIDES]["area:living"][CONF_BLOCK_IF_ANY_LIGHT_ON]
+        saved_scope = await opts.async_step_scope_rules(
+            {CONF_PAUSE_ENTITY: "binary_sensor.gaming_mode"}
+        )
+        self.assertEqual(
+            saved_scope["data"][CONF_SCOPE_OVERRIDES]["area:living"][CONF_PAUSE_ENTITY],
+            "binary_sensor.gaming_mode",
         )
 
     async def test_zone_subentry_validation_and_reconfigure(self) -> None:

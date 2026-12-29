@@ -16,11 +16,11 @@ from .const import (
     ATTR_ENTITY_ID,
     ATTR_SCOPE_ID,
     ATTR_SCOPE_TYPE,
+    CONF_DARKNESS_MODE,
     CONF_DARK_THRESHOLD_HIGH,
     CONF_DARK_THRESHOLD_LOW,
-    CONF_NO_LUX_BEHAVIOR,
 )
-from .entity import DynamicAreasScopeEntity
+from .entity import DynamicAreasScopeEntity, add_entities_grouped_by_subentry
 from .manager import DynamicAreasManager
 
 PARALLEL_UPDATES = 0
@@ -37,7 +37,7 @@ async def async_setup_entry(
 
     @callback
     def _sync_entities() -> None:
-        new_entities: list[BinarySensorEntity] = []
+        new_entities: list[DynamicAreasScopeEntity] = []
         for scope_key, scope in manager.topology.scopes.items():
             # Occupied sensor for any scope with occupancy sources or turn-on-only triggers
             has_occ_sources = bool(scope.occupancy_entities) or bool(
@@ -54,8 +54,7 @@ async def async_setup_entry(
                 added_keys.add((scope_key, "dark"))
                 new_entities.append(DynamicAreasDarkBinarySensor(manager, scope_key))
 
-        if new_entities:
-            async_add_entities(new_entities)
+        add_entities_grouped_by_subentry(async_add_entities, new_entities)
 
     _sync_entities()
     manager.register_platform_sync_callback(_sync_entities)
@@ -121,8 +120,8 @@ class DynamicAreasDarkBinarySensor(DynamicAreasScopeEntity, BinarySensorEntity):
             CONF_DARK_THRESHOLD_HIGH: self.manager.get_effective_option(
                 self.scope_key, CONF_DARK_THRESHOLD_HIGH
             ),
-            CONF_NO_LUX_BEHAVIOR: self.manager.get_effective_option(
-                self.scope_key, CONF_NO_LUX_BEHAVIOR
+            CONF_DARKNESS_MODE: self.manager.get_effective_option(
+                self.scope_key, CONF_DARKNESS_MODE
             ),
             ATTR_SCOPE_TYPE: scope.scope_type if scope is not None else None,
             ATTR_SCOPE_ID: scope.scope_id if scope is not None else None,

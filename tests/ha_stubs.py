@@ -103,6 +103,8 @@ class StubEntityEntry:
     entity_category: str | None = None
     device_class: str | None = None
     original_device_class: str | None = None
+    unique_id: str | None = None
+    config_entry_id: str | None = None
 
 
 @dataclass
@@ -215,6 +217,9 @@ class StubEntityRegistry:
 
     def async_get(self, entity_id: str) -> StubEntityEntry | None:
         return self.entities.get(entity_id)
+
+    def async_remove(self, entity_id: str) -> None:
+        self.entities.pop(entity_id, None)
 
 
 class StubBus:
@@ -429,6 +434,7 @@ def install_ha_stubs() -> None:
     switch_mod = _mk("homeassistant.components.switch")
     number_mod = _mk("homeassistant.components.number")
     select_mod = _mk("homeassistant.components.select")
+    time_mod = _mk("homeassistant.components.time")
     button_mod = _mk("homeassistant.components.button")
 
     # Also stub voluptuous if not installed in local python
@@ -467,6 +473,7 @@ def install_ha_stubs() -> None:
         SWITCH = "switch"
         NUMBER = "number"
         SELECT = "select"
+        TIME = "time"
         BUTTON = "button"
 
     class UnitOfTemperature:
@@ -800,6 +807,7 @@ def install_ha_stubs() -> None:
     number_mod.NumberEntity = Entity
     number_mod.NumberMode = NumberMode
     select_mod.SelectEntity = Entity
+    time_mod.TimeEntity = Entity
     button_mod.ButtonEntity = Entity
 
     ha.const = const
@@ -828,4 +836,5 @@ def install_ha_stubs() -> None:
     components.switch = switch_mod
     components.number = number_mod
     components.select = select_mod
+    components.time = time_mod
     components.button = button_mod

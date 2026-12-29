@@ -418,6 +418,122 @@ class TestManagerAndEntities(unittest.IsolatedAsyncioTestCase):
         self.assertIn("brightness_pct", turn_on_calls[0][2])
         self.assertIn("color_temp_kelvin", turn_on_calls[0][2])
 
+    async def test_new_config_entities_floor_exclusion_subentry_grouping_and_pruning(self) -> None:
+        from datetime import time as dt_time
+
+        from custom_components.dynamic_areas.const import (
+            CONF_DARKNESS_MODE,
+            CONF_SCHEDULE_MODE,
+            CONF_SLEEP_BEHAVIOR,
+            DARKNESS_ALWAYS_DARK,
+            SCHEDULE_MODE_TIME_WINDOW,
+            SLEEP_BEHAVIOR_DISABLED,
+            SUBENTRY_TYPE_ZONE,
+        )
+        from custom_components.dynamic_areas.entity import add_entities_grouped_by_subentry
+        from custom_components.dynamic_areas.number import (
+            scope_is_lighting_controller,
+            scope_supports_config_entities,
+        )
+        from custom_components.dynamic_areas.select import (
+            INHERITABLE_SELECT_SPECS,
+            LOCAL_SELECT_SPECS,
+            DynamicAreasConfigSelect,
+        )
+        from custom_components.dynamic_areas.switch import (
+            DynamicAreasBlockIfAnyLightOnSwitch,
+        )
+        from custom_components.dynamic_areas.time import (
+            TIME_SPECS,
+            DynamicAreasConfigTime,
+        )
+        from tests.ha_stubs import StubConfigSubentry, StubEntityEntry
+
+        # House supports CONFIG entities; Floor does NOT; active Areas DO
+        self.assertTrue(scope_supports_config_entities(self.manager, "house"))
+        self.assertFalse(scope_supports_config_entities(self.manager, "floor:ground"))
+        self.assertTrue(scope_supports_config_entities(self.manager, "area:living"))
+        self.assertFalse(scope_is_lighting_controller(self.manager, "floor:ground"))
+
+        # Darkness mode: always_dark overrides bright illuminance sensor
+        darkness_spec = INHERITABLE_SELECT_SPECS[0]
+        darkness_sel = DynamicAreasConfigSelect(self.manager, "area:living", darkness_spec)
+        self.hass.states.async_set("sensor.living_lux", "900", fire_event=True)
+        await darkness_sel.async_select_option(DARKNESS_ALWAYS_DARK)
+        self.assertEqual(darkness_sel.current_option, DARKNESS_ALWAYS_DARK)
+        self.assertTrue(self.manager.get_runtime_state("area:living").is_dark)
+
+        # Sleep behavior cascades from House -> Area
+        sleep_spec = INHERITABLE_SELECT_SPECS[2]
+        house_sleep = DynamicAreasConfigSelect(self.manager, "house", sleep_spec)
+        living_sleep = DynamicAreasConfigSelect(self.manager, "area:living", sleep_spec)
+        await house_sleep.async_select_option(SLEEP_BEHAVIOR_DISABLED)
+        self.assertEqual(living_sleep.current_option, SLEEP_BEHAVIOR_DISABLED)
+
+        # Schedule mode + TimeEntity + BlockIfAnyLightOnSwitch live persistence
+        sched_sel = DynamicAreasConfigSelect(
+            self.manager, "area:living", LOCAL_SELECT_SPECS[0]
+        )
+        after_time = DynamicAreasConfigTime(self.manager, "area:living", TIME_SPECS[0])
+        before_time = DynamicAreasConfigTime(self.manager, "area:living", TIME_SPECS[1])
+        block_sw = DynamicAreasBlockIfAnyLightOnSwitch(self.manager, "area:living")
+
+        await sched_sel.async_select_option(SCHEDULE_MODE_TIME_WINDOW)
+        await after_time.async_set_value(dt_time(8, 30))
+        await before_time.async_set_value(dt_time(18, 0))
+        await block_sw.async_turn_on()
+        self.assertEqual(after_time.native_value, dt_time(8, 30))
+        self.assertEqual(before_time.native_value, dt_time(18, 0))
+        self.assertTrue(block_sw.is_on)
+        self.assertTrue(
+            self.manager.is_within_active_schedule(
+                "area:living", datetime(2026, 12, 29, 10, 0, tzinfo=timezone.utc)
+            )
+        )
+        self.assertFalse(
+            self.manager.is_within_active_schedule(
+                "area:living", datetime(2026, 12, 29, 20, 0, tzinfo=timezone.utc)
+            )
+        )
+
+        # Add a Zone claiming living + wardrobe -> verifies subentry grouping + orphan pruning
+        stale_uid = f"{self.entry.entry_id}_area:living_auto_lighting"
+        self.hass.entity_registry.add(
+            StubEntityEntry(
+                entity_id="switch.living_room_automatic_lighting",
+                platform=DOMAIN,
+                unique_id=stale_uid,
+                config_entry_id=self.entry.entry_id,
+            )
+        )
+        self.entry.subentries["zone_open"] = StubConfigSubentry(
+            subentry_id="zone_open",
+            subentry_type=SUBENTRY_TYPE_ZONE,
+            title="Open plan",
+            data={"name": "Open plan", "area_ids": ["living", "wardrobe"]},
+        )
+        self.manager.rebuild_topology(initial=False)
+        # Orphaned living auto_lighting switch pruned cleanly
+        self.assertIsNone(
+            self.hass.entity_registry.async_get("switch.living_room_automatic_lighting")
+        )
+
+        # Zone entities pass config_subentry_id="zone_open"; hub entities pass none
+        recorded_batches: list[tuple[list[Any], str | None]] = []
+
+        def _fake_add(batch: list[Any], *, config_subentry_id: str | None = None) -> None:
+            recorded_batches.append((list(batch), config_subentry_id))
+
+        add_entities_grouped_by_subentry(
+            _fake_add,
+            [
+                DynamicAreasBlockIfAnyLightOnSwitch(self.manager, "zone:zone_open"),
+                DynamicAreasAutoLightingSwitch(self.manager, "area:pantry"),
+            ],
+        )
+        subentry_ids = {sid for _, sid in recorded_batches}
+        self.assertEqual(subentry_ids, {"zone_open", None})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -45,6 +45,7 @@ from .const import (
     CONF_BRIGHT_DELAY_SECONDS,
     CONF_CLEAR_DELAY_SECONDS,
     CONF_CREATE_ROLE_LIGHT_GROUPS,
+    CONF_DARKNESS_MODE,
     CONF_DARK_THRESHOLD_HIGH,
     CONF_DARK_THRESHOLD_LOW,
     CONF_EXCLUDED_AREAS,
@@ -62,11 +63,11 @@ from .const import (
     CONF_ILLUMINANCE_AGGREGATION,
     CONF_MAIN_LIGHTS_LABEL,
     CONF_NIGHT_LIGHTS_LABEL,
-    CONF_NO_LUX_BEHAVIOR,
     CONF_PAUSE_ENTITY,
     CONF_PAUSE_STATES,
     CONF_PRESENCE_HOLD,
     CONF_SCHEDULE_ENTITY,
+    CONF_SCHEDULE_MODE,
     CONF_SCOPE_OVERRIDES,
     CONF_SLEEP_BEHAVIOR,
     CONF_SLEEP_CROSSOVER,
@@ -79,6 +80,12 @@ from .const import (
     CONF_ZONE_AREA_IDS,
     CONF_ZONE_ICON,
     CONF_ZONE_NAME,
+    DARKNESS_ALWAYS_DARK,
+    DARKNESS_FOLLOW_SUN,
+    DARKNESS_SENSOR_FALLBACK_DARK,
+    DARKNESS_SENSOR_FALLBACK_SUN,
+    DEFAULT_ACTIVE_AFTER,
+    DEFAULT_ACTIVE_BEFORE,
     DEFAULT_AUTO_RESET_PRESENCE_HOLD,
     DEFAULT_CREATE_ROLE_LIGHT_GROUPS,
     DEFAULT_EXCLUDE_HIDDEN,
@@ -91,20 +98,25 @@ from .const import (
     DEFAULT_ILLUMINANCE_AGGREGATION,
     DEFAULT_LOCAL_PAUSE_STATES,
     DEFAULT_PAUSE_STATES,
+    DEFAULT_SCHEDULE_MODE,
     DEFAULT_SLEEP_BEHAVIOR,
     DEFAULT_SLEEP_CROSSOVER,
     DEFAULT_SLEEP_STATES,
     DEFAULT_SUN_ELEVATION_THRESHOLD,
     DEFAULT_TEMPERATURE_AGGREGATION,
     DEFAULT_ZONE_ICON,
+    DOMAIN,
     GROUP_ROLE_ACCENT,
     GROUP_ROLE_ALL,
     GROUP_ROLE_MAIN,
     GROUP_ROLE_NIGHT,
     HOUSE_SCOPE_KEY,
     INHERITABLE_KEYS,
-    NO_LUX_ALWAYS_DARK,
-    NO_LUX_FOLLOW_SUN,
+    INHERITABLE_NUMBER_KEYS,
+    INHERITABLE_SELECT_KEYS,
+    SCHEDULE_MODE_ALWAYS,
+    SCHEDULE_MODE_ENTITY,
+    SCHEDULE_MODE_TIME_WINDOW,
     SCOPE_AREA,
     SCOPE_FLOOR,
     SCOPE_HOUSE,
@@ -131,6 +143,7 @@ from .registry import (
     ResolvedTopology,
     ScopeDefinition,
     ZoneDefinition,
+    _iter_registry_items,
     get_active_light_targets,
     make_scope_key,
     resolve_topology,
@@ -188,6 +201,7 @@ class DynamicAreasManager:
         self._platform_sync_callbacks: list[Callable[[], None]] = []
         self._is_stopping = False
         self._internal_option_update = False
+        self._is_pruning_entities = False
         self._was_sleep_active: bool = False
 
     @property
@@ -327,22 +341,50 @@ class DynamicAreasManager:
 
         return False
 
-    def is_within_active_schedule(self, scope_key: str, now_dt: datetime | None = None) -> bool:
-        """Return True if scope's optional schedule entity and time window allow auto turn-on."""
+    def get_scope_local_option(
+        self, scope_key: str, option_key: str, default: Any = None
+    ) -> Any:
+        """Return a non-inherited local option value for scope_key."""
         local = self._get_scope_override_map(scope_key)
-        schedule_entity = local.get(CONF_SCHEDULE_ENTITY)
-        if schedule_entity:
-            state = self.hass.states.get(str(schedule_entity))
-            if state is not None and state.state != STATE_ON:
-                return False
+        val = local.get(option_key)
+        return default if val is None else val
 
-        active_after = local.get(CONF_ACTIVE_AFTER)
-        active_before = local.get(CONF_ACTIVE_BEFORE)
-        if active_after or active_before:
-            current_dt = now_dt if now_dt is not None else dt_util.now()
-            return is_within_time_window(current_dt, active_after, active_before)
+    def get_schedule_mode(self, scope_key: str) -> str:
+        """Return effective schedule mode (with backward-compatible inference)."""
+        local = self._get_scope_override_map(scope_key)
+        explicit = local.get(CONF_SCHEDULE_MODE)
+        if explicit in (
+            SCHEDULE_MODE_ALWAYS,
+            SCHEDULE_MODE_TIME_WINDOW,
+            SCHEDULE_MODE_ENTITY,
+        ):
+            return str(explicit)
+        if local.get(CONF_SCHEDULE_ENTITY):
+            return SCHEDULE_MODE_ENTITY
+        if local.get(CONF_ACTIVE_AFTER) or local.get(CONF_ACTIVE_BEFORE):
+            return SCHEDULE_MODE_TIME_WINDOW
+        return DEFAULT_SCHEDULE_MODE
 
-        return True
+    def is_within_active_schedule(self, scope_key: str, now_dt: datetime | None = None) -> bool:
+        """Return True if scope's configured schedule mode allows auto turn-on."""
+        mode = self.get_schedule_mode(scope_key)
+        if mode == SCHEDULE_MODE_ALWAYS:
+            return True
+
+        local = self._get_scope_override_map(scope_key)
+        if mode == SCHEDULE_MODE_ENTITY:
+            schedule_entity = local.get(CONF_SCHEDULE_ENTITY)
+            if schedule_entity:
+                state = self.hass.states.get(str(schedule_entity))
+                if state is not None and state.state != STATE_ON:
+                    return False
+            return True
+
+        # SCHEDULE_MODE_TIME_WINDOW
+        active_after = local.get(CONF_ACTIVE_AFTER) or DEFAULT_ACTIVE_AFTER
+        active_before = local.get(CONF_ACTIVE_BEFORE) or DEFAULT_ACTIVE_BEFORE
+        current_dt = now_dt if now_dt is not None else dt_util.now()
+        return is_within_time_window(current_dt, str(active_after), str(active_before))
 
     def get_aggregation_method(self, scope_key: str, aggregate_type: str) -> str:
         """Return effective aggregation method for temperature, humidity, or illuminance."""
@@ -465,7 +507,7 @@ class DynamicAreasManager:
         # Subscribe to HA registry change events (ignoring our own devices/entities)
         @callback
         def _on_registry_change(event: Event) -> None:
-            if self._is_stopping:
+            if self._is_stopping or self._is_pruning_entities:
                 return
             if event.event_type == er.EVENT_ENTITY_REGISTRY_UPDATED:
                 entity_id = event.data.get("entity_id")
@@ -593,6 +635,8 @@ class DynamicAreasManager:
                 self.runtime_states[stale_key].cancel_timers()
                 self.runtime_states.pop(stale_key, None)
 
+        self._prune_stale_entities()
+
         # Recompute aggregates, occupancy, and dark state for all scopes
         for scope_key in self.topology.scopes:
             self._recompute_aggregates(scope_key)
@@ -607,6 +651,79 @@ class DynamicAreasManager:
             async_dispatcher_send(self.hass, SIGNAL_REGISTRY_REBUILT)
             for scope_key in self.topology.scopes:
                 async_dispatcher_send(self.hass, f"{SIGNAL_SCOPE_UPDATED}_{scope_key}")
+
+    def _compute_expected_unique_ids(self) -> set[str]:
+        """Compute all currently valid entity unique IDs for this hub entry."""
+        prefix = self.entry.entry_id
+        expected: set[str] = set()
+        include_roles = self.create_role_light_groups
+
+        for scope_key, scope in self.topology.scopes.items():
+            # Lights
+            for role in scope.light_groups:
+                if role != GROUP_ROLE_ALL and not include_roles:
+                    continue
+                expected.add(f"{prefix}_{scope_key}_light_{role}")
+
+            # Aggregate sensors
+            if scope.temperature_entities:
+                expected.add(f"{prefix}_{scope_key}_sensor_{AGGREGATE_TEMPERATURE}")
+            if scope.humidity_entities:
+                expected.add(f"{prefix}_{scope_key}_sensor_{AGGREGATE_HUMIDITY}")
+            if scope.illuminance_entities:
+                expected.add(f"{prefix}_{scope_key}_sensor_{AGGREGATE_ILLUMINANCE}")
+
+            # Binary sensors
+            if scope.occupancy_entities or self.get_turn_on_only_entities(scope_key):
+                expected.add(f"{prefix}_{scope_key}_occupied")
+            if scope.is_lighting_controller or scope.illuminance_entities:
+                expected.add(f"{prefix}_{scope_key}_dark")
+
+            is_controller = scope.is_lighting_controller and bool(scope.light_groups)
+            supports_config = scope.scope_type == SCOPE_HOUSE or is_controller
+
+            if is_controller:
+                expected.add(f"{prefix}_{scope_key}_auto_lighting")
+                expected.add(f"{prefix}_{scope_key}_presence_hold")
+                expected.add(f"{prefix}_{scope_key}_config_{CONF_BLOCK_IF_ANY_LIGHT_ON}")
+                expected.add(f"{prefix}_{scope_key}_config_{CONF_SCHEDULE_MODE}")
+                expected.add(f"{prefix}_{scope_key}_config_{CONF_ACTIVE_AFTER}")
+                expected.add(f"{prefix}_{scope_key}_config_{CONF_ACTIVE_BEFORE}")
+                if scope_key != HOUSE_SCOPE_KEY:
+                    expected.add(f"{prefix}_{scope_key}_reset_to_inherited")
+
+            if supports_config:
+                for key in INHERITABLE_NUMBER_KEYS:
+                    expected.add(f"{prefix}_{scope_key}_config_{key}")
+                for key in INHERITABLE_SELECT_KEYS:
+                    expected.add(f"{prefix}_{scope_key}_config_{key}")
+
+        return expected
+
+    def _prune_stale_entities(self) -> None:
+        """Remove orphaned Dynamic Areas entities (for example when a Zone claims an Area)."""
+        ent_reg = er.async_get(self.hass)
+        if not hasattr(ent_reg, "async_remove"):
+            return
+        expected = self._compute_expected_unique_ids()
+        to_remove: list[str] = []
+        for reg_entry in _iter_registry_items(ent_reg, "entities"):
+            if getattr(reg_entry, "platform", None) != DOMAIN:
+                continue
+            if getattr(reg_entry, "config_entry_id", None) != self.entry.entry_id:
+                continue
+            unique_id = getattr(reg_entry, "unique_id", None)
+            if isinstance(unique_id, str) and unique_id not in expected:
+                to_remove.append(reg_entry.entity_id)
+
+        if not to_remove:
+            return
+        self._is_pruning_entities = True
+        try:
+            for entity_id in to_remove:
+                ent_reg.async_remove(entity_id)
+        finally:
+            self._is_pruning_entities = False
 
     def _collect_tracked_entity_ids(self) -> list[str]:
         """Collect all entity IDs whose state changes affect any scope."""
@@ -744,19 +861,42 @@ class DynamicAreasManager:
     def _evaluate_dark_for_scope(
         self, scope_key: str, *, trigger_automation: bool
     ) -> None:
-        """Evaluate dark state with hysteresis and bright-delay timer for scope_key."""
+        """Evaluate dark state according to darkness_mode with hysteresis and bright-delay timer."""
         scope = self.get_scope(scope_key)
         if scope is None:
             return
         runtime = self.get_runtime_state(scope_key)
         prev_dark = runtime.is_dark
+        darkness_mode = str(self.get_effective_option(scope_key, CONF_DARKNESS_MODE))
+
+        if darkness_mode == DARKNESS_ALWAYS_DARK:
+            if runtime.bright_timer is not None:
+                runtime.bright_timer()
+                runtime.bright_timer = None
+            runtime.is_dark = True
+            if trigger_automation and prev_dark is not None and prev_dark is not True:
+                self._on_dark_transition(scope_key, True)
+            return
+
+        if darkness_mode == DARKNESS_FOLLOW_SUN:
+            if runtime.bright_timer is not None:
+                runtime.bright_timer()
+                runtime.bright_timer = None
+            next_dark = self._is_sun_dark()
+            runtime.is_dark = next_dark
+            if trigger_automation and prev_dark is not None and prev_dark != next_dark:
+                self._on_dark_transition(scope_key, next_dark)
+            return
 
         if not scope.illuminance_entities:
             if runtime.bright_timer is not None:
                 runtime.bright_timer()
                 runtime.bright_timer = None
-            behavior = str(self.get_effective_option(scope_key, CONF_NO_LUX_BEHAVIOR))
-            next_dark = True if behavior == NO_LUX_ALWAYS_DARK else self._is_sun_dark()
+            next_dark = (
+                self._is_sun_dark()
+                if darkness_mode == DARKNESS_SENSOR_FALLBACK_SUN
+                else True
+            )
             runtime.is_dark = next_dark
             if trigger_automation and prev_dark is not None and prev_dark != next_dark:
                 self._on_dark_transition(scope_key, next_dark)
@@ -866,10 +1006,17 @@ class DynamicAreasManager:
                 if entity_id in scope.illuminance_entities:
                     self._evaluate_dark_for_scope(scope_key, trigger_automation=True)
 
-            # Sun fallback for dark sensor
-            if entity_id == SUN_ENTITY_ID and not scope.illuminance_entities:
-                self._evaluate_dark_for_scope(scope_key, trigger_automation=True)
-                did_update = True
+            # Sun updates for dark sensor (follow_sun or sensor_fallback_sun without lux sensor)
+            if entity_id == SUN_ENTITY_ID:
+                darkness_mode = str(
+                    self.get_effective_option(scope_key, CONF_DARKNESS_MODE)
+                )
+                if darkness_mode == DARKNESS_FOLLOW_SUN or (
+                    darkness_mode == DARKNESS_SENSOR_FALLBACK_SUN
+                    and not scope.illuminance_entities
+                ):
+                    self._evaluate_dark_for_scope(scope_key, trigger_automation=True)
+                    did_update = True
 
             # Hold occupancy sensors
             if entity_id in scope.occupancy_entities:
@@ -992,10 +1139,9 @@ class DynamicAreasManager:
         if not is_sleep:
             return GROUP_ROLE_MAIN
 
-        local = self._get_scope_override_map(scope_key)
         sleep_behavior = str(
-            local.get(CONF_SLEEP_BEHAVIOR)
-            or self.options.get(CONF_SLEEP_BEHAVIOR, DEFAULT_SLEEP_BEHAVIOR)
+            self.get_effective_option(scope_key, CONF_SLEEP_BEHAVIOR)
+            or DEFAULT_SLEEP_BEHAVIOR
         )
         if sleep_behavior == SLEEP_BEHAVIOR_DISABLED:
             return None

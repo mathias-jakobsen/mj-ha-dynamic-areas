@@ -34,7 +34,7 @@ from .const import (
     GROUP_ROLE_NIGHT,
     LIGHT_ADJUSTMENT_KEYS,
 )
-from .entity import DynamicAreasScopeEntity
+from .entity import DynamicAreasScopeEntity, add_entities_grouped_by_subentry
 from .manager import DynamicAreasManager
 from .registry import LightGroupTargets, get_active_light_targets
 
@@ -77,8 +77,7 @@ async def async_setup_entry(
                     continue
                 added_keys.add(pair)
                 new_entities.append(DynamicAreasLightGroup(manager, scope_key, role))
-        if new_entities:
-            async_add_entities(new_entities)
+        add_entities_grouped_by_subentry(async_add_entities, new_entities)
 
     _sync_entities()
     manager.register_platform_sync_callback(_sync_entities)

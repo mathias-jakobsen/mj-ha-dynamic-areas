@@ -15,29 +15,50 @@ from .const import (
     AGGREGATION_MIN,
     CONF_BRIGHT_DELAY_SECONDS,
     CONF_CLEAR_DELAY_SECONDS,
+    CONF_DARKNESS_MODE,
     CONF_DARK_THRESHOLD_HIGH,
     CONF_DARK_THRESHOLD_LOW,
     CONF_NO_LUX_BEHAVIOR,
+    CONF_SLEEP_BEHAVIOR,
     CONF_TURN_OFF_SCOPE,
+    DARKNESS_SENSOR_FALLBACK_DARK,
+    DARKNESS_SENSOR_FALLBACK_SUN,
     DEFAULT_BRIGHT_DELAY_SECONDS,
     DEFAULT_CLEAR_DELAY_SECONDS,
+    DEFAULT_DARKNESS_MODE,
     DEFAULT_DARK_THRESHOLD_HIGH,
     DEFAULT_DARK_THRESHOLD_LOW,
     DEFAULT_NO_LUX_BEHAVIOR,
+    DEFAULT_SLEEP_BEHAVIOR,
     DEFAULT_TURN_OFF_SCOPE,
     HOUSE_SCOPE_KEY,
+    NO_LUX_FOLLOW_SUN,
     SCOPE_FLOOR,
     SCOPE_HOUSE,
 )
 
 HOUSE_DEFAULTS: dict[str, Any] = {
     CONF_CLEAR_DELAY_SECONDS: DEFAULT_CLEAR_DELAY_SECONDS,
+    CONF_DARKNESS_MODE: DEFAULT_DARKNESS_MODE,
     CONF_DARK_THRESHOLD_LOW: DEFAULT_DARK_THRESHOLD_LOW,
     CONF_DARK_THRESHOLD_HIGH: DEFAULT_DARK_THRESHOLD_HIGH,
     CONF_BRIGHT_DELAY_SECONDS: DEFAULT_BRIGHT_DELAY_SECONDS,
     CONF_NO_LUX_BEHAVIOR: DEFAULT_NO_LUX_BEHAVIOR,
     CONF_TURN_OFF_SCOPE: DEFAULT_TURN_OFF_SCOPE,
+    CONF_SLEEP_BEHAVIOR: DEFAULT_SLEEP_BEHAVIOR,
 }
+
+
+def migrate_legacy_darkness_mode(raw_map: Mapping[str, Any]) -> str | None:
+    """Translate legacy no_lux_behavior values when darkness_mode is not explicitly set."""
+    if CONF_DARKNESS_MODE in raw_map and raw_map[CONF_DARKNESS_MODE] is not None:
+        return str(raw_map[CONF_DARKNESS_MODE])
+    legacy = raw_map.get(CONF_NO_LUX_BEHAVIOR)
+    if legacy == NO_LUX_FOLLOW_SUN:
+        return DARKNESS_SENSOR_FALLBACK_SUN
+    if legacy is not None:
+        return DARKNESS_SENSOR_FALLBACK_DARK
+    return None
 
 
 @dataclass(frozen=True)
@@ -107,7 +128,10 @@ def resolve_cascading_option(
 ) -> InheritedValue:
     """Resolve an inheritable setting along House -> Floor -> Zone/Area."""
     default_value = HOUSE_DEFAULTS.get(option_key)
-    house_value = house_options.get(option_key, default_value)
+    if option_key == CONF_DARKNESS_MODE:
+        house_value = migrate_legacy_darkness_mode(house_options) or default_value
+    else:
+        house_value = house_options.get(option_key, default_value)
 
     if scope_key == HOUSE_SCOPE_KEY:
         return InheritedValue(
@@ -117,18 +141,28 @@ def resolve_cascading_option(
         )
 
     local_map = scope_overrides.get(scope_key, {})
-    if option_key in local_map and local_map[option_key] is not None:
+    local_val = (
+        migrate_legacy_darkness_mode(local_map)
+        if option_key == CONF_DARKNESS_MODE
+        else local_map.get(option_key)
+    )
+    if local_val is not None:
         return InheritedValue(
-            value=local_map[option_key],
+            value=local_val,
             is_inherited=False,
             inherited_from=None,
         )
 
     if parent_scope_key and parent_scope_key != HOUSE_SCOPE_KEY:
         parent_map = scope_overrides.get(parent_scope_key, {})
-        if option_key in parent_map and parent_map[option_key] is not None:
+        parent_val = (
+            migrate_legacy_darkness_mode(parent_map)
+            if option_key == CONF_DARKNESS_MODE
+            else parent_map.get(option_key)
+        )
+        if parent_val is not None:
             return InheritedValue(
-                value=parent_map[option_key],
+                value=parent_val,
                 is_inherited=True,
                 inherited_from=SCOPE_FLOOR,
             )

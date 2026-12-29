@@ -140,18 +140,14 @@
         }
       },
       "scope_rules": {
-        "title": "Regler for område eller zone",
-        "description": "Tilpas valgfrie triggere, tidsvindue, pause-entitet og udelukkelser for {scope_key}.",
+        "title": "Entiteter for område eller zone",
+        "description": "Kobl valgfrie trigger-, pause-, skema- eller udelukkede entiteter til {scope_key}. Grænser, mørketilstand, nattilstand og tidsvinduer justeres direkte på områdets konfigurationsentiteter.",
         "data": {
-          "block_if_any_light_on": "Blokér auto-tænd hvis et lys allerede er tændt",
           "turn_on_only_entities": "Kun-tænd trigger-entiteter",
           "extra_occupancy_entities": "Ekstra tilstedeværelses-entiteter",
           "pause_entity": "Lokal pause-entitet",
           "pause_states": "Lokale pause-tilstande",
           "schedule_entity": "Aktiv skema-entitet",
-          "active_after": "Aktiv efter tidspunkt",
-          "active_before": "Aktiv før tidspunkt",
-          "sleep_behavior": "Lokal adfærd ved nattilstand",
           "excluded_entities": "Udelukkede entiteter i dette område"
         }
       }
@@ -217,6 +213,9 @@
       },
       "presence_hold": {
         "name": "Hold lys tændt"
+      },
+      "block_if_any_light_on": {
+        "name": "Blokér tænding når lys allerede er tændt"
       }
     },
     "number": {
@@ -234,6 +233,15 @@
       }
     },
     "select": {
+      "darkness_mode": {
+        "name": "Mørketilstand",
+        "state": {
+          "sensor_fallback_dark": "Lyssensor (fallback: altid mørkt)",
+          "sensor_fallback_sun": "Lyssensor (fallback: følg solhøjde)",
+          "always_dark": "Altid mørkt",
+          "follow_sun": "Følg solhøjde"
+        }
+      },
       "turn_off_scope": {
         "name": "Sluk-omfang",
         "state": {
@@ -241,12 +249,29 @@
           "automation_lights": "Kun automatik-lys"
         }
       },
-      "no_lux_behavior": {
-        "name": "Uden lyssensor",
+      "sleep_behavior": {
+        "name": "Adfærd ved nattilstand",
         "state": {
-          "always_dark": "Altid mørkt",
-          "follow_sun": "Følg solhøjde"
+          "night_lights_only": "Kun natlys",
+          "disabled": "Deaktivér automatisk tænding",
+          "all_lights": "Alle lys"
         }
+      },
+      "schedule_mode": {
+        "name": "Aktiv tidsplan",
+        "state": {
+          "always": "Altid aktiv",
+          "time_window": "Tidsvindue",
+          "schedule_entity": "Skema-entitet"
+        }
+      }
+    },
+    "time": {
+      "active_after": {
+        "name": "Aktiv efter"
+      },
+      "active_before": {
+        "name": "Aktiv før"
       }
     },
     "button": {

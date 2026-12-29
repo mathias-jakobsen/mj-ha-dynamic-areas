@@ -140,18 +140,14 @@
         }
       },
       "scope_rules": {
-        "title": "Area and zone rules",
-        "description": "Configure optional triggers, schedule window, pause entity, and exclusions for {scope_key}.",
+        "title": "Area and zone entity bindings",
+        "description": "Bind optional trigger, pause, schedule, or excluded entities for {scope_key}. Thresholds, darkness mode, sleep behavior, and time windows are adjusted directly on the scope's configuration entities.",
         "data": {
-          "block_if_any_light_on": "Block automatic turn-on when any light is already on",
           "turn_on_only_entities": "Turn-on-only trigger entities",
           "extra_occupancy_entities": "Additional occupancy entities",
           "pause_entity": "Local pause entity",
           "pause_states": "Local pause states",
           "schedule_entity": "Active schedule entity",
-          "active_after": "Active after time",
-          "active_before": "Active before time",
-          "sleep_behavior": "Local sleep lighting behavior",
           "excluded_entities": "Excluded entities in this scope"
         }
       }
@@ -217,6 +213,9 @@
       },
       "presence_hold": {
         "name": "Keep lights on"
+      },
+      "block_if_any_light_on": {
+        "name": "Block turn-on when any light is on"
       }
     },
     "number": {
@@ -234,6 +233,15 @@
       }
     },
     "select": {
+      "darkness_mode": {
+        "name": "Darkness mode",
+        "state": {
+          "sensor_fallback_dark": "Illuminance sensor (fallback: always dark)",
+          "sensor_fallback_sun": "Illuminance sensor (fallback: follow sun)",
+          "always_dark": "Always dark",
+          "follow_sun": "Follow sun elevation"
+        }
+      },
       "turn_off_scope": {
         "name": "Turn-off scope",
         "state": {
@@ -241,12 +249,29 @@
           "automation_lights": "Automation lights only"
         }
       },
-      "no_lux_behavior": {
-        "name": "Without illuminance sensor",
+      "sleep_behavior": {
+        "name": "Sleep lighting behavior",
         "state": {
-          "always_dark": "Always dark",
-          "follow_sun": "Follow sun elevation"
+          "night_lights_only": "Night lights only",
+          "disabled": "Disable automatic turn-on",
+          "all_lights": "All lights"
         }
+      },
+      "schedule_mode": {
+        "name": "Active schedule",
+        "state": {
+          "always": "Always active",
+          "time_window": "Time window",
+          "schedule_entity": "Schedule entity"
+        }
+      }
+    },
+    "time": {
+      "active_after": {
+        "name": "Active after"
+      },
+      "active_before": {
+        "name": "Active before"
       }
     },
     "button": {

@@ -28,7 +28,7 @@ from .const import (
     ATTR_SCOPE_TYPE,
     ATTR_SOURCE_COUNT,
 )
-from .entity import DynamicAreasScopeEntity
+from .entity import DynamicAreasScopeEntity, add_entities_grouped_by_subentry
 from .manager import DynamicAreasManager
 
 PARALLEL_UPDATES = 0
@@ -108,8 +108,7 @@ async def async_setup_entry(
                     continue
                 added_keys.add(pair)
                 new_entities.append(DynamicAreasAggregateSensor(manager, scope_key, spec))
-        if new_entities:
-            async_add_entities(new_entities)
+        add_entities_grouped_by_subentry(async_add_entities, new_entities)
 
     _sync_entities()
     manager.register_platform_sync_callback(_sync_entities)
