@@ -680,7 +680,7 @@ def install_ha_stubs() -> None:
     ):
         setattr(selector, sel_name, _SelectorStub)
 
-    class ColorTempUnit:
+    class ColorTempSelectorUnit:
         KELVIN = "kelvin"
 
     class NumberSelectorMode:
@@ -690,7 +690,7 @@ def install_ha_stubs() -> None:
     class SelectSelectorMode:
         DROPDOWN = "dropdown"
 
-    selector.ColorTempUnit = ColorTempUnit
+    selector.ColorTempSelectorUnit = ColorTempSelectorUnit
     selector.NumberSelectorMode = NumberSelectorMode
     selector.SelectSelectorMode = SelectSelectorMode
     selector.SelectOptionDict = dict

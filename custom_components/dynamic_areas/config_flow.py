@@ -22,7 +22,7 @@ from homeassistant.helpers.selector import (
     BooleanSelector,
     ColorTempSelector,
     ColorTempSelectorConfig,
-    ColorTempUnit,
+    ColorTempSelectorUnit,
     EntitySelector,
     EntitySelectorConfig,
     FloorSelector,
@@ -155,6 +155,13 @@ def _normalize_optional_str(value: Any) -> str | None:
     return None
 
 
+def _optional_field(key: str, suggested_value: Any) -> vol.Optional:
+    """Build an optional schema marker that omits suggested_value when unset."""
+    if suggested_value is None or suggested_value == "":
+        return vol.Optional(key)
+    return vol.Optional(key, description={"suggested_value": suggested_value})
+
+
 def _claimed_areas_by_other_zones(
     entry: ConfigEntry, *, ignore_subentry_id: str | None = None
 ) -> set[str]:
@@ -279,17 +286,14 @@ class DynamicAreasConfigFlow(ConfigFlow, domain=DOMAIN):
 
         schema = vol.Schema(
             {
-                vol.Optional(
-                    CONF_MAIN_LIGHTS_LABEL,
-                    description={"suggested_value": current.get(CONF_MAIN_LIGHTS_LABEL)},
+                _optional_field(
+                    CONF_MAIN_LIGHTS_LABEL, current.get(CONF_MAIN_LIGHTS_LABEL)
                 ): LabelSelector(LabelSelectorConfig(multiple=False)),
-                vol.Optional(
-                    CONF_ACCENT_LIGHTS_LABEL,
-                    description={"suggested_value": current.get(CONF_ACCENT_LIGHTS_LABEL)},
+                _optional_field(
+                    CONF_ACCENT_LIGHTS_LABEL, current.get(CONF_ACCENT_LIGHTS_LABEL)
                 ): LabelSelector(LabelSelectorConfig(multiple=False)),
-                vol.Optional(
-                    CONF_NIGHT_LIGHTS_LABEL,
-                    description={"suggested_value": current.get(CONF_NIGHT_LIGHTS_LABEL)},
+                _optional_field(
+                    CONF_NIGHT_LIGHTS_LABEL, current.get(CONF_NIGHT_LIGHTS_LABEL)
                 ): LabelSelector(LabelSelectorConfig(multiple=False)),
                 vol.Optional(
                     CONF_EXCLUDED_FLOORS,
@@ -382,17 +386,14 @@ class DynamicAreasOptionsFlow(OptionsFlow):
 
         schema = vol.Schema(
             {
-                vol.Optional(
-                    CONF_MAIN_LIGHTS_LABEL,
-                    description={"suggested_value": current.get(CONF_MAIN_LIGHTS_LABEL)},
+                _optional_field(
+                    CONF_MAIN_LIGHTS_LABEL, current.get(CONF_MAIN_LIGHTS_LABEL)
                 ): LabelSelector(LabelSelectorConfig(multiple=False)),
-                vol.Optional(
-                    CONF_ACCENT_LIGHTS_LABEL,
-                    description={"suggested_value": current.get(CONF_ACCENT_LIGHTS_LABEL)},
+                _optional_field(
+                    CONF_ACCENT_LIGHTS_LABEL, current.get(CONF_ACCENT_LIGHTS_LABEL)
                 ): LabelSelector(LabelSelectorConfig(multiple=False)),
-                vol.Optional(
-                    CONF_NIGHT_LIGHTS_LABEL,
-                    description={"suggested_value": current.get(CONF_NIGHT_LIGHTS_LABEL)},
+                _optional_field(
+                    CONF_NIGHT_LIGHTS_LABEL, current.get(CONF_NIGHT_LIGHTS_LABEL)
                 ): LabelSelector(LabelSelectorConfig(multiple=False)),
                 vol.Optional(
                     CONF_CREATE_ROLE_LIGHT_GROUPS,
@@ -468,9 +469,8 @@ class DynamicAreasOptionsFlow(OptionsFlow):
         pause_states_cur = list(current.get(CONF_PAUSE_STATES, DEFAULT_PAUSE_STATES))
         schema = vol.Schema(
             {
-                vol.Optional(
-                    CONF_SLEEP_ENTITY,
-                    description={"suggested_value": current.get(CONF_SLEEP_ENTITY)},
+                _optional_field(
+                    CONF_SLEEP_ENTITY, current.get(CONF_SLEEP_ENTITY)
                 ): EntitySelector(EntitySelectorConfig(domain=MODE_ENTITY_DOMAINS)),
                 vol.Optional(
                     CONF_SLEEP_STATES, default=sleep_states_cur
@@ -500,9 +500,8 @@ class DynamicAreasOptionsFlow(OptionsFlow):
                         current.get(CONF_SLEEP_CROSSOVER, DEFAULT_SLEEP_CROSSOVER)
                     ),
                 ): BooleanSelector(),
-                vol.Optional(
-                    CONF_PAUSE_ENTITY,
-                    description={"suggested_value": current.get(CONF_PAUSE_ENTITY)},
+                _optional_field(
+                    CONF_PAUSE_ENTITY, current.get(CONF_PAUSE_ENTITY)
                 ): EntitySelector(EntitySelectorConfig(domain=MODE_ENTITY_DOMAINS)),
                 vol.Optional(
                     CONF_PAUSE_STATES, default=pause_states_cur
@@ -675,7 +674,7 @@ class DynamicAreasOptionsFlow(OptionsFlow):
                     ),
                 ): ColorTempSelector(
                     ColorTempSelectorConfig(
-                        unit=ColorTempUnit.KELVIN, min=1800, max=6500
+                        unit=ColorTempSelectorUnit.KELVIN, min=1800, max=6500
                     )
                 ),
                 vol.Optional(
@@ -705,7 +704,7 @@ class DynamicAreasOptionsFlow(OptionsFlow):
                     ),
                 ): ColorTempSelector(
                     ColorTempSelectorConfig(
-                        unit=ColorTempUnit.KELVIN, min=1800, max=6500
+                        unit=ColorTempSelectorUnit.KELVIN, min=1800, max=6500
                     )
                 ),
             }
@@ -827,9 +826,8 @@ class DynamicAreasOptionsFlow(OptionsFlow):
                         multiple=True,
                     )
                 ),
-                vol.Optional(
-                    CONF_PAUSE_ENTITY,
-                    description={"suggested_value": local.get(CONF_PAUSE_ENTITY)},
+                _optional_field(
+                    CONF_PAUSE_ENTITY, local.get(CONF_PAUSE_ENTITY)
                 ): EntitySelector(EntitySelectorConfig(domain=MODE_ENTITY_DOMAINS)),
                 vol.Optional(
                     CONF_PAUSE_STATES, default=local_pause_states
@@ -843,21 +841,17 @@ class DynamicAreasOptionsFlow(OptionsFlow):
                         mode=SelectSelectorMode.DROPDOWN,
                     )
                 ),
-                vol.Optional(
-                    CONF_SCHEDULE_ENTITY,
-                    description={"suggested_value": local.get(CONF_SCHEDULE_ENTITY)},
+                _optional_field(
+                    CONF_SCHEDULE_ENTITY, local.get(CONF_SCHEDULE_ENTITY)
                 ): EntitySelector(EntitySelectorConfig(domain=SCHEDULE_DOMAINS)),
-                vol.Optional(
-                    CONF_ACTIVE_AFTER,
-                    description={"suggested_value": local.get(CONF_ACTIVE_AFTER)},
+                _optional_field(
+                    CONF_ACTIVE_AFTER, local.get(CONF_ACTIVE_AFTER)
                 ): TimeSelector(),
-                vol.Optional(
-                    CONF_ACTIVE_BEFORE,
-                    description={"suggested_value": local.get(CONF_ACTIVE_BEFORE)},
+                _optional_field(
+                    CONF_ACTIVE_BEFORE, local.get(CONF_ACTIVE_BEFORE)
                 ): TimeSelector(),
-                vol.Optional(
-                    CONF_SLEEP_BEHAVIOR,
-                    description={"suggested_value": local.get(CONF_SLEEP_BEHAVIOR)},
+                _optional_field(
+                    CONF_SLEEP_BEHAVIOR, local.get(CONF_SLEEP_BEHAVIOR)
                 ): SelectSelector(
                     SelectSelectorConfig(
                         options=list(SLEEP_BEHAVIORS),

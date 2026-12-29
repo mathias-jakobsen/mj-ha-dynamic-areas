@@ -2,6 +2,12 @@
 
 All notable changes to Dynamic Areas are documented in this file.
 
+## [v1.0.0-beta02] - 2026-12-29
+
+### Fixed
+- **Config flow import:** Replaced invalid `ColorTempUnit` selector import with `ColorTempSelectorUnit` from `homeassistant.helpers.selector` so the Dynamic Areas config flow loads cleanly in Home Assistant.
+- **Optional selector defaults:** Omitted empty `suggested_value` entries on optional selectors in options and reconfigure forms.
+
 ## [v1.0.0-beta01] - 2026-12-29
 
 ### Added
