@@ -65,6 +65,13 @@ class StubFloorEntry:
 
 
 @dataclass
+class StubLabelEntry:
+    label_id: str
+    name: str
+    icon: str | None = None
+
+
+@dataclass
 class StubAreaEntry:
     id: str
     name: str
@@ -163,15 +170,40 @@ class StubAreaRegistry:
         return list(self.areas.values())
 
 
+class StubLabelRegistry:
+    def __init__(self) -> None:
+        self.labels: dict[str, StubLabelEntry] = {}
+
+    def add(self, entry: StubLabelEntry) -> None:
+        self.labels[entry.label_id] = entry
+
+    def async_list_labels(self) -> list[StubLabelEntry]:
+        return list(self.labels.values())
+
+
+class _NonMappingDeviceView:
+    """Mimic HA 2026.12 _DeprecatedDeviceRegistryItemsView (iterable, not a Mapping)."""
+
+    def __init__(self, store: dict[str, StubDeviceEntry]) -> None:
+        self._store = store
+
+    def __iter__(self) -> Any:
+        return iter(self._store.values())
+
+    def __len__(self) -> int:
+        return len(self._store)
+
+
 class StubDeviceRegistry:
     def __init__(self) -> None:
-        self.devices: dict[str, StubDeviceEntry] = {}
+        self._devices: dict[str, StubDeviceEntry] = {}
+        self.devices = _NonMappingDeviceView(self._devices)
 
     def add(self, entry: StubDeviceEntry) -> None:
-        self.devices[entry.id] = entry
+        self._devices[entry.id] = entry
 
     def async_get(self, device_id: str) -> StubDeviceEntry | None:
-        return self.devices.get(device_id)
+        return self._devices.get(device_id)
 
 
 class StubEntityRegistry:
@@ -343,6 +375,7 @@ class StubHomeAssistant:
         self.services = StubServices(self)
         self.config_entries = StubConfigEntries(self)
         self.floor_registry = StubFloorRegistry()
+        self.label_registry = StubLabelRegistry()
         self.area_registry = StubAreaRegistry()
         self.device_registry = StubDeviceRegistry()
         self.entity_registry = StubEntityRegistry()
@@ -379,6 +412,7 @@ def install_ha_stubs() -> None:
     dr = _mk("homeassistant.helpers.device_registry")
     er = _mk("homeassistant.helpers.entity_registry")
     fr = _mk("homeassistant.helpers.floor_registry")
+    lr = _mk("homeassistant.helpers.label_registry")
     cv = _mk("homeassistant.helpers.config_validation")
     dispatcher = _mk("homeassistant.helpers.dispatcher")
     entity_mod = _mk("homeassistant.helpers.entity")
@@ -585,6 +619,8 @@ def install_ha_stubs() -> None:
     ar.async_get = lambda hass: hass.area_registry
     fr.EVENT_FLOOR_REGISTRY_UPDATED = "floor_registry_updated"
     fr.async_get = lambda hass: hass.floor_registry
+    lr.EVENT_LABEL_REGISTRY_UPDATED = "label_registry_updated"
+    lr.async_get = lambda hass: hass.label_registry
     dr.EVENT_DEVICE_REGISTRY_UPDATED = "device_registry_updated"
     dr.async_get = lambda hass: hass.device_registry
     dr.DeviceEntry = StubDeviceEntry
@@ -777,6 +813,7 @@ def install_ha_stubs() -> None:
     helpers.device_registry = dr
     helpers.entity_registry = er
     helpers.floor_registry = fr
+    helpers.label_registry = lr
     helpers.config_validation = cv
     helpers.dispatcher = dispatcher
     helpers.entity = entity_mod

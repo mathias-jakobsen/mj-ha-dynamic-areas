@@ -12,6 +12,10 @@
           "sleep_entity": "Sleep mode entity",
           "pause_entity": "Global pause entity",
           "exclude_hidden": "Exclude hidden entities"
+        },
+        "data_description": {
+          "sleep_entity": "Optional house mode selector or switch (input_select, select, input_boolean, binary_sensor, or switch) that activates night lighting behavior.",
+          "pause_entity": "Optional house mode selector or switch that pauses automatic lighting across all areas (for example Cleaning, Away, or Vacation)."
         }
       },
       "reconfigure": {
@@ -107,6 +111,10 @@
           "pause_entity": "Global pause entity",
           "pause_states": "Global pause states",
           "auto_reset_presence_hold": "Reset presence hold when all lights are turned off"
+        },
+        "data_description": {
+          "sleep_entity": "Optional input_select, select, input_boolean, binary_sensor, or switch indicating sleep or night mode.",
+          "pause_entity": "Optional input_select, select, input_boolean, binary_sensor, or switch pausing automatic lighting globally."
         }
       },
       "aggregates_fallback": {

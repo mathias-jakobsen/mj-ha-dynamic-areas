@@ -462,11 +462,26 @@ class DynamicAreasManager:
         self._was_sleep_active = self.is_sleep_active()
         self.rebuild_topology(initial=True)
 
-        # Subscribe to HA registry change events
+        # Subscribe to HA registry change events (ignoring our own devices/entities)
         @callback
-        def _on_registry_change(_event: Event) -> None:
+        def _on_registry_change(event: Event) -> None:
             if self._is_stopping:
                 return
+            if event.event_type == er.EVENT_ENTITY_REGISTRY_UPDATED:
+                entity_id = event.data.get("entity_id")
+                if isinstance(entity_id, str):
+                    reg_entry = er.async_get(self.hass).async_get(entity_id)
+                    if reg_entry is not None and getattr(reg_entry, "platform", None) == DOMAIN:
+                        return
+            elif event.event_type == dr.EVENT_DEVICE_REGISTRY_UPDATED:
+                device_id = event.data.get("device_id")
+                if isinstance(device_id, str):
+                    device = dr.async_get(self.hass).async_get(device_id)
+                    if device is not None and any(
+                        ident[0] == DOMAIN
+                        for ident in (getattr(device, "identifiers", ()) or ())
+                    ):
+                        return
             self.rebuild_topology(initial=False)
 
         for event_name in (

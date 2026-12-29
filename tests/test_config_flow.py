@@ -8,7 +8,9 @@ from tests.ha_stubs import (
     StubAreaEntry,
     StubConfigEntry,
     StubConfigSubentry,
+    StubFloorEntry,
     StubHomeAssistant,
+    StubLabelEntry,
     install_ha_stubs,
 )
 
@@ -42,9 +44,13 @@ class TestConfigAndSubentryFlows(unittest.IsolatedAsyncioTestCase):
 
     def setUp(self) -> None:
         self.hass = StubHomeAssistant()
-        self.hass.area_registry.add(StubAreaEntry(id="living", name="Living room"))
-        self.hass.area_registry.add(StubAreaEntry(id="kitchen", name="Kitchen"))
-        self.hass.area_registry.add(StubAreaEntry(id="entrance", name="Entrance"))
+        self.hass.floor_registry.add(StubFloorEntry(floor_id="ground", name="Ground floor", level=0))
+        self.hass.label_registry.add(StubLabelEntry(label_id="main_lights", name="Main lights"))
+        self.hass.label_registry.add(StubLabelEntry(label_id="accent_lights", name="Accent lights"))
+        self.hass.label_registry.add(StubLabelEntry(label_id="night_lights", name="Night lights"))
+        self.hass.area_registry.add(StubAreaEntry(id="living", name="Living room", floor_id="ground"))
+        self.hass.area_registry.add(StubAreaEntry(id="kitchen", name="Kitchen", floor_id="ground"))
+        self.hass.area_registry.add(StubAreaEntry(id="entrance", name="Entrance", floor_id="ground"))
 
     async def test_user_zero_config_and_duplicate_abort(self) -> None:
         flow = DynamicAreasConfigFlow()

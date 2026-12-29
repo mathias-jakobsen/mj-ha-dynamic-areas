@@ -2,6 +2,16 @@
 
 All notable changes to Dynamic Areas are documented in this file.
 
+## [v1.0.0-beta03] - 2026-12-29
+
+### Fixed
+- **Device registry discovery in Home Assistant 2026.12+:** Replaced deprecated `DeviceRegistry.devices` mapping iteration with direct `DeviceRegistry.async_get` lookups (and iterable-view fallback), fixing discovery of all device-linked lights, occupancy sensors, and climate/illuminance sensors across areas, floors, and custom zones.
+- **Label and floor selectors in setup and options flows:** Populated label and floor dropdowns directly from Home Assistant's label and floor registries so field titles always display cleanly and saved labels never show as unknown items.
+- **Startup registry event storm:** Ignored self-emitted `dynamic_areas` entity and device registry update events during startup.
+
+### Improved
+- **Config flow field descriptions:** Added clear helper descriptions for sleep mode and global pause entities in English and Danish.
+
 ## [v1.0.0-beta02] - 2026-12-29
 
 ### Fixed

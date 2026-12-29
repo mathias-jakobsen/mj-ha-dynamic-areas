@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -96,11 +96,11 @@ class ResolvedTopology:
 
 
 def _iter_registry_items(registry: Any, attr_name: str) -> list[Any]:
-    """Safely iterate entries from a Home Assistant registry or stub."""
+    """Safely iterate entries from a Home Assistant registry, view, or stub."""
     container = getattr(registry, attr_name, None)
     if isinstance(container, Mapping):
         return list(container.values())
-    if isinstance(container, (list, tuple)):
+    if isinstance(container, Iterable) and not isinstance(container, (str, bytes)):
         return list(container)
     return []
 
@@ -171,9 +171,9 @@ def classify_light_group(
 
 def _resolve_device_chain(
     device_id: str | None,
-    devices_by_id: Mapping[str, Any],
+    dev_reg: Any,
 ) -> tuple[str | None, set[str], bool]:
-    """Walk parent_device_id chains to inherit area_id, labels, and disabled status."""
+    """Walk parent_device_id chains via DeviceRegistry.async_get to inherit area, labels, and disabled status."""
     area_id: str | None = None
     labels: set[str] = set()
     is_disabled = False
@@ -184,7 +184,7 @@ def _resolve_device_chain(
     while current_id and current_id not in visited and depth < MAX_PARENT_DEVICE_DEPTH:
         visited.add(current_id)
         depth += 1
-        device = devices_by_id.get(current_id)
+        device = dev_reg.async_get(current_id)
         if device is None:
             break
         if getattr(device, "disabled_by", None) is not None:
@@ -309,9 +309,6 @@ def resolve_topology(
         area.id: set(getattr(area, "labels", ()) or ()) for area in areas
     }
 
-    devices_by_id = {
-        device.id: device for device in _iter_registry_items(dev_reg, "devices")
-    }
     device_chain_cache: dict[str, tuple[str | None, set[str], bool]] = {}
 
     def _get_device_info(device_id: str | None) -> tuple[str | None, set[str], bool]:
@@ -320,7 +317,7 @@ def resolve_topology(
         cached = device_chain_cache.get(device_id)
         if cached is not None:
             return cached
-        info = _resolve_device_chain(device_id, devices_by_id)
+        info = _resolve_device_chain(device_id, dev_reg)
         device_chain_cache[device_id] = info
         return info
 

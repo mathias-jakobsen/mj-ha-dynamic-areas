@@ -16,6 +16,7 @@ from homeassistant.config_entries import (
     SubentryFlowResult,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import floor_registry as fr, label_registry as lr
 from homeassistant.helpers.selector import (
     AreaSelector,
     AreaSelectorConfig,
@@ -25,11 +26,7 @@ from homeassistant.helpers.selector import (
     ColorTempSelectorUnit,
     EntitySelector,
     EntitySelectorConfig,
-    FloorSelector,
-    FloorSelectorConfig,
     IconSelector,
-    LabelSelector,
-    LabelSelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -162,6 +159,87 @@ def _optional_field(key: str, suggested_value: Any) -> vol.Optional:
     return vol.Optional(key, description={"suggested_value": suggested_value})
 
 
+def _build_label_selector(
+    hass: HomeAssistant,
+    *,
+    multiple: bool = False,
+    current_values: Any = None,
+) -> SelectSelector:
+    """Build a reliable dropdown selector populated directly from Home Assistant's label registry."""
+    label_reg = lr.async_get(hass)
+    labels = sorted(
+        label_reg.async_list_labels(),
+        key=lambda item: str(getattr(item, "name", "") or item.label_id).casefold(),
+    )
+    options: list[SelectOptionDict] = []
+    seen: set[str] = set()
+    for label_entry in labels:
+        label_id = str(label_entry.label_id)
+        label_name = str(getattr(label_entry, "name", "") or label_id)
+        if label_id not in seen:
+            seen.add(label_id)
+            options.append(SelectOptionDict(value=label_id, label=label_name))
+
+    existing: list[str] = []
+    if isinstance(current_values, str) and current_values.strip():
+        existing.append(current_values.strip())
+    elif isinstance(current_values, (list, tuple, set)):
+        for item in current_values:
+            if isinstance(item, str) and item.strip():
+                existing.append(item.strip())
+    for saved_id in existing:
+        if saved_id not in seen:
+            seen.add(saved_id)
+            options.append(SelectOptionDict(value=saved_id, label=saved_id))
+
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=options,
+            multiple=multiple,
+            custom_value=True,
+            mode=SelectSelectorMode.DROPDOWN,
+        )
+    )
+
+
+def _build_floor_selector(
+    hass: HomeAssistant,
+    *,
+    current_values: list[str] | tuple[str, ...] = (),
+) -> SelectSelector:
+    """Build a multi-select dropdown populated directly from Home Assistant's floor registry."""
+    floor_reg = fr.async_get(hass)
+    floors = sorted(
+        floor_reg.async_list_floors(),
+        key=lambda item: (
+            getattr(item, "level", None) is None,
+            getattr(item, "level", 0) or 0,
+            str(getattr(item, "name", "") or item.floor_id).casefold(),
+        ),
+    )
+    options: list[SelectOptionDict] = []
+    seen: set[str] = set()
+    for floor_entry in floors:
+        floor_id = str(floor_entry.floor_id)
+        floor_name = str(getattr(floor_entry, "name", "") or floor_id)
+        if floor_id not in seen:
+            seen.add(floor_id)
+            options.append(SelectOptionDict(value=floor_id, label=floor_name))
+
+    for saved_id in current_values:
+        if isinstance(saved_id, str) and saved_id and saved_id not in seen:
+            seen.add(saved_id)
+            options.append(SelectOptionDict(value=saved_id, label=saved_id))
+
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=options,
+            multiple=True,
+            mode=SelectSelectorMode.DROPDOWN,
+        )
+    )
+
+
 def _claimed_areas_by_other_zones(
     entry: ConfigEntry, *, ignore_subentry_id: str | None = None
 ) -> set[str]:
@@ -226,15 +304,11 @@ class DynamicAreasConfigFlow(ConfigFlow, domain=DOMAIN):
 
         schema = vol.Schema(
             {
-                vol.Optional(CONF_MAIN_LIGHTS_LABEL): LabelSelector(
-                    LabelSelectorConfig(multiple=False)
+                vol.Optional(CONF_MAIN_LIGHTS_LABEL): _build_label_selector(self.hass),
+                vol.Optional(CONF_ACCENT_LIGHTS_LABEL): _build_label_selector(
+                    self.hass
                 ),
-                vol.Optional(CONF_ACCENT_LIGHTS_LABEL): LabelSelector(
-                    LabelSelectorConfig(multiple=False)
-                ),
-                vol.Optional(CONF_NIGHT_LIGHTS_LABEL): LabelSelector(
-                    LabelSelectorConfig(multiple=False)
-                ),
+                vol.Optional(CONF_NIGHT_LIGHTS_LABEL): _build_label_selector(self.hass),
                 vol.Optional(
                     CONF_CREATE_ROLE_LIGHT_GROUPS,
                     default=DEFAULT_CREATE_ROLE_LIGHT_GROUPS,
@@ -284,21 +358,28 @@ class DynamicAreasConfigFlow(ConfigFlow, domain=DOMAIN):
                 options=updated_options,
             )
 
+        excluded_floors_cur = list(current.get(CONF_EXCLUDED_FLOORS, []))
         schema = vol.Schema(
             {
                 _optional_field(
                     CONF_MAIN_LIGHTS_LABEL, current.get(CONF_MAIN_LIGHTS_LABEL)
-                ): LabelSelector(LabelSelectorConfig(multiple=False)),
+                ): _build_label_selector(
+                    self.hass, current_values=current.get(CONF_MAIN_LIGHTS_LABEL)
+                ),
                 _optional_field(
                     CONF_ACCENT_LIGHTS_LABEL, current.get(CONF_ACCENT_LIGHTS_LABEL)
-                ): LabelSelector(LabelSelectorConfig(multiple=False)),
+                ): _build_label_selector(
+                    self.hass, current_values=current.get(CONF_ACCENT_LIGHTS_LABEL)
+                ),
                 _optional_field(
                     CONF_NIGHT_LIGHTS_LABEL, current.get(CONF_NIGHT_LIGHTS_LABEL)
-                ): LabelSelector(LabelSelectorConfig(multiple=False)),
+                ): _build_label_selector(
+                    self.hass, current_values=current.get(CONF_NIGHT_LIGHTS_LABEL)
+                ),
                 vol.Optional(
                     CONF_EXCLUDED_FLOORS,
-                    default=list(current.get(CONF_EXCLUDED_FLOORS, [])),
-                ): FloorSelector(FloorSelectorConfig(multiple=True)),
+                    default=excluded_floors_cur,
+                ): _build_floor_selector(self.hass, current_values=excluded_floors_cur),
                 vol.Optional(
                     CONF_EXCLUDED_AREAS,
                     default=list(current.get(CONF_EXCLUDED_AREAS, [])),
@@ -384,17 +465,25 @@ class DynamicAreasOptionsFlow(OptionsFlow):
             )
             return self.async_create_entry(data=updated)
 
+        excluded_floors_cur = list(current.get(CONF_EXCLUDED_FLOORS, []))
+        excluded_labels_cur = list(current.get(CONF_EXCLUDED_LABELS, []))
         schema = vol.Schema(
             {
                 _optional_field(
                     CONF_MAIN_LIGHTS_LABEL, current.get(CONF_MAIN_LIGHTS_LABEL)
-                ): LabelSelector(LabelSelectorConfig(multiple=False)),
+                ): _build_label_selector(
+                    self.hass, current_values=current.get(CONF_MAIN_LIGHTS_LABEL)
+                ),
                 _optional_field(
                     CONF_ACCENT_LIGHTS_LABEL, current.get(CONF_ACCENT_LIGHTS_LABEL)
-                ): LabelSelector(LabelSelectorConfig(multiple=False)),
+                ): _build_label_selector(
+                    self.hass, current_values=current.get(CONF_ACCENT_LIGHTS_LABEL)
+                ),
                 _optional_field(
                     CONF_NIGHT_LIGHTS_LABEL, current.get(CONF_NIGHT_LIGHTS_LABEL)
-                ): LabelSelector(LabelSelectorConfig(multiple=False)),
+                ): _build_label_selector(
+                    self.hass, current_values=current.get(CONF_NIGHT_LIGHTS_LABEL)
+                ),
                 vol.Optional(
                     CONF_CREATE_ROLE_LIGHT_GROUPS,
                     default=bool(
@@ -406,8 +495,8 @@ class DynamicAreasOptionsFlow(OptionsFlow):
                 ): BooleanSelector(),
                 vol.Optional(
                     CONF_EXCLUDED_FLOORS,
-                    default=list(current.get(CONF_EXCLUDED_FLOORS, [])),
-                ): FloorSelector(FloorSelectorConfig(multiple=True)),
+                    default=excluded_floors_cur,
+                ): _build_floor_selector(self.hass, current_values=excluded_floors_cur),
                 vol.Optional(
                     CONF_EXCLUDED_AREAS,
                     default=list(current.get(CONF_EXCLUDED_AREAS, [])),
@@ -418,8 +507,10 @@ class DynamicAreasOptionsFlow(OptionsFlow):
                 ): EntitySelector(EntitySelectorConfig(multiple=True)),
                 vol.Optional(
                     CONF_EXCLUDED_LABELS,
-                    default=list(current.get(CONF_EXCLUDED_LABELS, [])),
-                ): LabelSelector(LabelSelectorConfig(multiple=True)),
+                    default=excluded_labels_cur,
+                ): _build_label_selector(
+                    self.hass, multiple=True, current_values=excluded_labels_cur
+                ),
                 vol.Optional(
                     CONF_EXCLUDE_HIDDEN,
                     default=bool(current.get(CONF_EXCLUDE_HIDDEN, DEFAULT_EXCLUDE_HIDDEN)),

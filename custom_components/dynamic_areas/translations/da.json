@@ -12,6 +12,10 @@
           "sleep_entity": "Nattilstand-entitet",
           "pause_entity": "Global pause-entitet",
           "exclude_hidden": "Udeluk skjulte entiteter"
+        },
+        "data_description": {
+          "sleep_entity": "Valgfri hustilstands-vælger eller kontakt (input_select, select, input_boolean, binary_sensor eller switch), der aktiverer nattilstand.",
+          "pause_entity": "Valgfri hustilstands-vælger eller kontakt, der pauser automatisk lys i hele huset (f.eks. Cleaning, Away eller Vacation)."
         }
       },
       "reconfigure": {
@@ -107,6 +111,10 @@
           "pause_entity": "Global pause-entitet",
           "pause_states": "Globale pause-tilstande",
           "auto_reset_presence_hold": "Nulstil hold tændt når alle lys slukkes"
+        },
+        "data_description": {
+          "sleep_entity": "Valgfri input_select, select, input_boolean, binary_sensor eller switch der angiver nat- eller sovetilstand.",
+          "pause_entity": "Valgfri input_select, select, input_boolean, binary_sensor eller switch der pauser automatisk lys globalt."
         }
       },
       "aggregates_fallback": {
