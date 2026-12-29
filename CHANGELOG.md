@@ -2,6 +2,24 @@
 
 All notable changes to Dynamic Areas are documented in this file.
 
+## [v1.0.0] - 2026-12-29
+
+### Added
+- **Automatic House, Floor, and Area hierarchy with custom Zones:** Discovers floors, areas, devices (including child sub-devices), and entities directly from Home Assistant registries under one hub entry, plus native Zone subentries for combining connected open-plan rooms into shared lighting zones.
+- **Smart network-optimized light groups:** Creates active-only light groups per scope that only dim, recolor, or turn off currently lit lights, preserves hardware multicast groups (ZHA, Philips Hue, deCONZ, Zigbee2MQTT), respects hidden and disabled entities, and optionally creates `main`, `accent`, and `night` role groups where labels match.
+- **Aggregate climate and illuminance sensors:** Exposes outlier-safe temperature, humidity, and illuminance aggregates (`median`, `mean`, `min`, `max`) with underlying source entity lists, bounds, and active source counts for dashboard drill-down popups.
+- **Occupancy and dark hysteresis detection:** Combines motion, occupancy, and turn-on-only door triggers with configurable clear delays and separate low/high lux thresholds, bright turn-off delays, and per-scope fallbacks (`always_dark` or `follow_sun`).
+- **Built-in automatic lighting with zero-conflict Dynamic Lighting handoff:** Sends bare `light.turn_on` commands by default for zero-flash circadian handoff, with optional standalone fallback brightness and color, sleep crossover between main and night lights, turn-off scope selection, pause entities, and everyday **Keep lights on** switches.
+- **Cascading live configuration entities:** Exposes live-persisted configuration entities (clear delay, dark thresholds, bright delay, darkness mode, sleep behavior, active schedule, time windows, turn-on guard, and reset buttons) inheriting cleanly from House defaults to zones and areas without reloads.
+- **Home Assistant Platinum quality scale and HACS compliance:** Includes official Home Assistant integration categories, local brand icons (`256x256` and `512x512`), full English and Danish translations, downloadable diagnostics, and automated `hassfest`, HACS, and unit test validation.
+
+### Improved
+- **Focused Options Flow and scoped entity pickers:** Simplified per-scope options to entity bindings only and filtered entity pickers strictly to the selected area or zone (plus unassigned global helpers for pause and schedule entities).
+- **Clean entity IDs and device topology:** Kept floor devices focused on aggregates, attached zone devices cleanly under their zone subentries, avoided duplicated area prefixes on entity IDs, and automatically pruned stale entities when topology changes.
+
+### Fixed
+- **Home Assistant 2026.12+ registry and validation compatibility:** Resolved device registry lookups, label and floor dropdown selectors, startup registry event storms, `ColorTempSelectorUnit` imports, `CONFIG_SCHEMA`, and `hassfest` translation placeholder formatting.
+
 ## [v1.0.0-beta05] - 2026-12-29
 
 ### Improved
