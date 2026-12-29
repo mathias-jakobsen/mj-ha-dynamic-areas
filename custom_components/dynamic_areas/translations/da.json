@@ -315,7 +315,7 @@
       "message": "Dynamic Areas er ikke indlæst i øjeblikket."
     },
     "scope_not_found": {
-      "message": "Dynamic Areas-området '{scope_key}' blev ikke fundet."
+      "message": "Dynamic Areas-området {scope_key} blev ikke fundet."
     },
     "invalid_dark_thresholds": {
       "message": "Mørkegrænse lav ({low} lx) må ikke være højere end mørkegrænse høj ({high} lx)."

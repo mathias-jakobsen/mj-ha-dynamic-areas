@@ -760,6 +760,7 @@ def install_ha_stubs() -> None:
     entity_platform.AddEntitiesCallback = Callable[[list[Any]], None]
     typing_mod.ConfigType = dict
     dt_mod.now = lambda: _STUB_NOW
+    cv.config_entry_only_config_schema = lambda domain: (lambda value: value)
 
     # Light
     class ColorMode:

@@ -1,6 +1,10 @@
 {
   "domain": "dynamic_areas",
   "name": "Dynamic Areas",
+  "categories": [
+    "lighting",
+    "helpers"
+  ],
   "codeowners": [
     "@mathias-jakobsen"
   ],

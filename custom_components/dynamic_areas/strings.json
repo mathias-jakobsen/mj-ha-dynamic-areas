@@ -315,7 +315,7 @@
       "message": "Dynamic Areas is not currently loaded."
     },
     "scope_not_found": {
-      "message": "Dynamic Areas scope '{scope_key}' was not found."
+      "message": "Dynamic Areas scope {scope_key} was not found."
     },
     "invalid_dark_thresholds": {
       "message": "Dark threshold low ({low} lx) cannot exceed dark threshold high ({high} lx)."
