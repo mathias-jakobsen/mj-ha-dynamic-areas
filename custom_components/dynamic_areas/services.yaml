@@ -1,0 +1,22 @@
+reset_presence_hold:
+  fields:
+    scope_key:
+      required: false
+      example: "area:living_room"
+      selector:
+        text: {}
+
+recompute: {}
+
+set_auto_lighting:
+  fields:
+    scope_key:
+      required: true
+      example: "area:bathroom"
+      selector:
+        text: {}
+    enabled:
+      required: true
+      example: true
+      selector:
+        boolean: {}

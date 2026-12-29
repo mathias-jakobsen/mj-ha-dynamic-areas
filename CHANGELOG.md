@@ -1,0 +1,13 @@
+# Changelog
+
+All notable changes to Dynamic Areas are documented in this file.
+
+## [v1.0.0-beta01] - 2026-12-29
+
+### Added
+- **Area hierarchy and custom Zones:** Automatic discovery of House, Floor, and Area scopes from Home Assistant registries under one hub entry, plus native `zone` subentries for combining open-plan areas into shared lighting zones.
+- **Smart light groups:** Active-only light groups per scope that only dim, recolor, or turn off currently on lights, prefer hardware multicast groups (ZHA, Hue, deCONZ, Zigbee2MQTT), respect hidden/disabled entities, and create optional `main`, `accent`, and `night` role groups where labels match.
+- **Aggregate sensors:** Outlier-safe `temperature`, `humidity`, and `illuminance` aggregate sensors exposing underlying `entity_id` source lists, aggregation method, min/max bounds, and active source counts.
+- **Occupancy and dark hysteresis:** Unified `occupied` sensors (supporting turn-on-only door triggers and clear delays) and `dark` sensors with low/high lux thresholds, bright turn-off delay, and per-scope fallback (`always_dark` or `follow_sun`).
+- **Automatic lighting engine:** Zero-flash bare `light.turn_on` handoff to Dynamic Lighting, optional standalone fallback brightness/color, sleep crossover between main and night lights, time windows and schedules, `block_if_any_light_on`, turn-off scope selection, pause entities, and everyday **Keep lights on** (`presence_hold`) switches with optional auto-reset.
+- **Cascading configuration entities:** Live-persisted `EntityCategory.CONFIG` numbers, selects, and reset buttons inheriting along `House -> Floor -> Zone/Area` without reloading the integration.

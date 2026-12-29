@@ -1,0 +1,291 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up Dynamic Areas",
+        "description": "Dynamic Areas automatically discovers your house, floors, and areas from Home Assistant. All fields below are optional and can be adjusted later.",
+        "data": {
+          "main_lights_label": "Main lights label",
+          "accent_lights_label": "Accent lights label",
+          "night_lights_label": "Night lights label",
+          "create_role_light_groups": "Create role light groups where labels match",
+          "sleep_entity": "Sleep mode entity",
+          "pause_entity": "Global pause entity",
+          "exclude_hidden": "Exclude hidden entities"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Dynamic Areas",
+        "description": "Update global label roles and excluded floors or areas without recreating existing entities.",
+        "data": {
+          "main_lights_label": "Main lights label",
+          "accent_lights_label": "Accent lights label",
+          "night_lights_label": "Night lights label",
+          "excluded_floors": "Excluded floors",
+          "excluded_areas": "Excluded areas",
+          "exclude_hidden": "Exclude hidden entities"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Dynamic Areas is already configured.",
+      "reconfigure_successful": "Reconfiguration was successful."
+    }
+  },
+  "config_subentries": {
+    "zone": {
+      "entry_type": "Zone",
+      "initiate_flow": {
+        "user": "Add zone",
+        "reconfigure": "Reconfigure zone"
+      },
+      "step": {
+        "user": {
+          "title": "Add custom zone",
+          "description": "Combine two or more connected areas so they share occupancy, darkness evaluation, and automatic lighting.",
+          "data": {
+            "name": "Zone name",
+            "icon": "Icon",
+            "area_ids": "Member areas"
+          }
+        },
+        "reconfigure": {
+          "title": "Reconfigure zone",
+          "description": "Update the name, icon, or member areas for this zone.",
+          "data": {
+            "name": "Zone name",
+            "icon": "Icon",
+            "area_ids": "Member areas"
+          }
+        }
+      },
+      "error": {
+        "empty_name": "Zone name cannot be empty.",
+        "min_two_areas": "Select at least two areas to create a combined zone.",
+        "area_already_in_zone": "One or more selected areas already belong to another zone."
+      },
+      "abort": {
+        "reconfigure_successful": "Zone updated successfully."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Dynamic Areas options",
+        "description": "Choose which category of settings to configure. Everyday thresholds can also be adjusted directly through each scope's configuration entities.",
+        "menu_options": {
+          "labels_exclusions": "Light labels and exclusions",
+          "modes_sleep": "Sleep mode, pause, and presence hold",
+          "aggregates_fallback": "Sensor aggregates and standalone fallback lighting",
+          "scope_select": "Area and zone rules"
+        }
+      },
+      "labels_exclusions": {
+        "title": "Light labels and exclusions",
+        "description": "Map optional Home Assistant labels to light roles and exclude floors, areas, entities, or labels.",
+        "data": {
+          "main_lights_label": "Main lights label",
+          "accent_lights_label": "Accent lights label",
+          "night_lights_label": "Night lights label",
+          "create_role_light_groups": "Create role light groups where labels match",
+          "excluded_floors": "Excluded floors",
+          "excluded_areas": "Excluded areas",
+          "excluded_entities": "Excluded entities",
+          "excluded_labels": "Excluded labels",
+          "exclude_hidden": "Exclude hidden entities"
+        }
+      },
+      "modes_sleep": {
+        "title": "Sleep mode, pause, and presence hold",
+        "description": "Bind optional house mode or pause entities and configure sleep crossover behavior.",
+        "data": {
+          "sleep_entity": "Sleep mode entity",
+          "sleep_states": "Sleep states",
+          "sleep_behavior": "Sleep lighting behavior",
+          "sleep_crossover": "Transition between main and night lights on sleep change",
+          "pause_entity": "Global pause entity",
+          "pause_states": "Global pause states",
+          "auto_reset_presence_hold": "Reset presence hold when all lights are turned off"
+        }
+      },
+      "aggregates_fallback": {
+        "title": "Sensor aggregates and standalone fallback lighting",
+        "description": "Choose default aggregation methods and optional standalone turn-on brightness/color (keep fallback disabled when using Dynamic Lighting).",
+        "data": {
+          "temperature_aggregation": "Temperature aggregation method",
+          "humidity_aggregation": "Humidity aggregation method",
+          "illuminance_aggregation": "Illuminance aggregation method",
+          "sun_elevation_threshold": "Sun elevation threshold for darkness",
+          "fallback_lighting_enabled": "Enable standalone fallback brightness and color",
+          "fallback_brightness_pct": "Fallback day brightness",
+          "fallback_color_temp_kelvin": "Fallback day color temperature",
+          "fallback_sleep_brightness_pct": "Fallback sleep brightness",
+          "fallback_sleep_color_temp_kelvin": "Fallback sleep color temperature"
+        }
+      },
+      "scope_select": {
+        "title": "Select area or zone",
+        "description": "Select the area or custom zone whose lighting rules you want to customize.",
+        "data": {
+          "target_scope": "Area or zone"
+        }
+      },
+      "scope_rules": {
+        "title": "Area and zone rules",
+        "description": "Configure optional triggers, schedule window, pause entity, and exclusions for {scope_key}.",
+        "data": {
+          "block_if_any_light_on": "Block automatic turn-on when any light is already on",
+          "turn_on_only_entities": "Turn-on-only trigger entities",
+          "extra_occupancy_entities": "Additional occupancy entities",
+          "pause_entity": "Local pause entity",
+          "pause_states": "Local pause states",
+          "schedule_entity": "Active schedule entity",
+          "active_after": "Active after time",
+          "active_before": "Active before time",
+          "sleep_behavior": "Local sleep lighting behavior",
+          "excluded_entities": "Excluded entities in this scope"
+        }
+      }
+    },
+    "abort": {
+      "no_scopes_available": "No areas or zones are available to configure."
+    }
+  },
+  "selector": {
+    "aggregation_method": {
+      "options": {
+        "median": "Median",
+        "mean": "Average",
+        "min": "Minimum",
+        "max": "Maximum"
+      }
+    },
+    "sleep_behavior": {
+      "options": {
+        "night_lights_only": "Night lights only",
+        "disabled": "Disable automatic turn-on",
+        "all_lights": "All lights"
+      }
+    }
+  },
+  "entity": {
+    "light": {
+      "lights": {
+        "name": "Lights"
+      },
+      "main_lights": {
+        "name": "Main lights"
+      },
+      "accent_lights": {
+        "name": "Accent lights"
+      },
+      "night_lights": {
+        "name": "Night lights"
+      }
+    },
+    "sensor": {
+      "temperature": {
+        "name": "Temperature"
+      },
+      "humidity": {
+        "name": "Humidity"
+      },
+      "illuminance": {
+        "name": "Illuminance"
+      }
+    },
+    "binary_sensor": {
+      "occupied": {
+        "name": "Occupied"
+      },
+      "dark": {
+        "name": "Dark"
+      }
+    },
+    "switch": {
+      "auto_lighting": {
+        "name": "Automatic lighting"
+      },
+      "presence_hold": {
+        "name": "Keep lights on"
+      }
+    },
+    "number": {
+      "clear_delay": {
+        "name": "Clear delay"
+      },
+      "dark_threshold_low": {
+        "name": "Dark threshold low"
+      },
+      "dark_threshold_high": {
+        "name": "Dark threshold high"
+      },
+      "bright_delay": {
+        "name": "Bright turn-off delay"
+      }
+    },
+    "select": {
+      "turn_off_scope": {
+        "name": "Turn-off scope",
+        "state": {
+          "all_lights": "All lights",
+          "automation_lights": "Automation lights only"
+        }
+      },
+      "no_lux_behavior": {
+        "name": "Without illuminance sensor",
+        "state": {
+          "always_dark": "Always dark",
+          "follow_sun": "Follow sun elevation"
+        }
+      }
+    },
+    "button": {
+      "reset_to_inherited": {
+        "name": "Reset to inherited defaults"
+      }
+    }
+  },
+  "services": {
+    "reset_presence_hold": {
+      "name": "Reset keep lights on",
+      "description": "Clears presence hold for a single scope or across all areas and zones.",
+      "fields": {
+        "scope_key": {
+          "name": "Scope key",
+          "description": "Optional scope key such as area:living_room or zone:abc123. Omit to reset all scopes."
+        }
+      }
+    },
+    "recompute": {
+      "name": "Recompute topology",
+      "description": "Re-scans Home Assistant floors, areas, entities, and smart light groups immediately."
+    },
+    "set_auto_lighting": {
+      "name": "Set automatic lighting",
+      "description": "Enables or disables automatic lighting for a specific area or zone.",
+      "fields": {
+        "scope_key": {
+          "name": "Scope key",
+          "description": "Target scope key such as area:bathroom or zone:abc123."
+        },
+        "enabled": {
+          "name": "Enabled",
+          "description": "Whether automatic lighting should be enabled for the scope."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "hub_not_loaded": {
+      "message": "Dynamic Areas is not currently loaded."
+    },
+    "scope_not_found": {
+      "message": "Dynamic Areas scope '{scope_key}' was not found."
+    },
+    "invalid_dark_thresholds": {
+      "message": "Dark threshold low ({low} lx) cannot exceed dark threshold high ({high} lx)."
+    }
+  }
+}

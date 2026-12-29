@@ -1,0 +1,129 @@
+"""Occupancy and darkness binary sensor platform for Dynamic Areas."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.binary_sensor import (
+    BinarySensorDeviceClass,
+    BinarySensorEntity,
+)
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
+from . import DynamicAreasConfigEntry
+from .const import (
+    ATTR_ENTITY_ID,
+    ATTR_SCOPE_ID,
+    ATTR_SCOPE_TYPE,
+    CONF_DARK_THRESHOLD_HIGH,
+    CONF_DARK_THRESHOLD_LOW,
+    CONF_NO_LUX_BEHAVIOR,
+)
+from .entity import DynamicAreasScopeEntity
+from .manager import DynamicAreasManager
+
+PARALLEL_UPDATES = 0
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: DynamicAreasConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    """Set up occupancy and dark binary sensors for scopes."""
+    manager = entry.runtime_data
+    added_keys: set[tuple[str, str]] = set()
+
+    @callback
+    def _sync_entities() -> None:
+        new_entities: list[BinarySensorEntity] = []
+        for scope_key, scope in manager.topology.scopes.items():
+            # Occupied sensor for any scope with occupancy sources or turn-on-only triggers
+            has_occ_sources = bool(scope.occupancy_entities) or bool(
+                manager.get_turn_on_only_entities(scope_key)
+            )
+            if has_occ_sources and (scope_key, "occupied") not in added_keys:
+                added_keys.add((scope_key, "occupied"))
+                new_entities.append(DynamicAreasOccupiedBinarySensor(manager, scope_key))
+
+            # Dark sensor for any lighting controller scope or scope with illuminance sensors
+            if (
+                scope.is_lighting_controller or bool(scope.illuminance_entities)
+            ) and (scope_key, "dark") not in added_keys:
+                added_keys.add((scope_key, "dark"))
+                new_entities.append(DynamicAreasDarkBinarySensor(manager, scope_key))
+
+        if new_entities:
+            async_add_entities(new_entities)
+
+    _sync_entities()
+    manager.register_platform_sync_callback(_sync_entities)
+
+
+class DynamicAreasOccupiedBinarySensor(DynamicAreasScopeEntity, BinarySensorEntity):
+    """Binary sensor indicating active occupancy (including clear delay)."""
+
+    _attr_device_class = BinarySensorDeviceClass.OCCUPANCY
+    _attr_translation_key = "occupied"
+
+    def __init__(self, manager: DynamicAreasManager, scope_key: str) -> None:
+        """Initialize the occupancy binary sensor."""
+        super().__init__(manager, scope_key, "occupied")
+
+    @property
+    def is_on(self) -> bool:
+        """Return True while the scope is occupied or within its clear delay."""
+        return self.manager.get_runtime_state(self.scope_key).is_occupied
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return contributing occupancy sources and scope metadata."""
+        scope = self.scope
+        runtime = self.manager.get_runtime_state(self.scope_key)
+        return {
+            ATTR_ENTITY_ID: list(scope.occupancy_entities) if scope is not None else [],
+            "turn_on_only_entities": list(
+                self.manager.get_turn_on_only_entities(self.scope_key)
+            ),
+            "has_hold_occupancy": runtime.has_hold_occupancy,
+            ATTR_SCOPE_TYPE: scope.scope_type if scope is not None else None,
+            ATTR_SCOPE_ID: scope.scope_id if scope is not None else None,
+        }
+
+
+class DynamicAreasDarkBinarySensor(DynamicAreasScopeEntity, BinarySensorEntity):
+    """Binary sensor indicating darkness with low/high illuminance hysteresis."""
+
+    _attr_translation_key = "dark"
+    _attr_icon = "mdi:brightness-4"
+
+    def __init__(self, manager: DynamicAreasManager, scope_key: str) -> None:
+        """Initialize the dark binary sensor."""
+        super().__init__(manager, scope_key, "dark")
+
+    @property
+    def is_on(self) -> bool:
+        """Return True when the scope is evaluated as dark."""
+        return bool(self.manager.get_runtime_state(self.scope_key).is_dark)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return active illuminance sources, thresholds, and fallback policy."""
+        scope = self.scope
+        runtime = self.manager.get_runtime_state(self.scope_key)
+        return {
+            ATTR_ENTITY_ID: list(scope.illuminance_entities) if scope is not None else [],
+            "current_illuminance": runtime.illuminance.value,
+            CONF_DARK_THRESHOLD_LOW: self.manager.get_effective_option(
+                self.scope_key, CONF_DARK_THRESHOLD_LOW
+            ),
+            CONF_DARK_THRESHOLD_HIGH: self.manager.get_effective_option(
+                self.scope_key, CONF_DARK_THRESHOLD_HIGH
+            ),
+            CONF_NO_LUX_BEHAVIOR: self.manager.get_effective_option(
+                self.scope_key, CONF_NO_LUX_BEHAVIOR
+            ),
+            ATTR_SCOPE_TYPE: scope.scope_type if scope is not None else None,
+            ATTR_SCOPE_ID: scope.scope_id if scope is not None else None,
+        }

@@ -1,0 +1,291 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Opsæt Dynamic Areas",
+        "description": "Dynamic Areas finder automatisk dit hus, dine etager og dine områder fra Home Assistant. Alle felter herunder er valgfrie og kan ændres senere.",
+        "data": {
+          "main_lights_label": "Label til hovedlys",
+          "accent_lights_label": "Label til hyggebelysning",
+          "night_lights_label": "Label til natlys",
+          "create_role_light_groups": "Opret rolle-lysgrupper hvor labels matcher",
+          "sleep_entity": "Nattilstand-entitet",
+          "pause_entity": "Global pause-entitet",
+          "exclude_hidden": "Udeluk skjulte entiteter"
+        }
+      },
+      "reconfigure": {
+        "title": "Genkonfigurér Dynamic Areas",
+        "description": "Opdatér globale label-roller samt udelukkede etager og områder uden at genskabe eksisterende entiteter.",
+        "data": {
+          "main_lights_label": "Label til hovedlys",
+          "accent_lights_label": "Label til hyggebelysning",
+          "night_lights_label": "Label til natlys",
+          "excluded_floors": "Udelukkede etager",
+          "excluded_areas": "Udelukkede områder",
+          "exclude_hidden": "Udeluk skjulte entiteter"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Dynamic Areas er allerede opsat.",
+      "reconfigure_successful": "Genkonfigurationen blev gennemført."
+    }
+  },
+  "config_subentries": {
+    "zone": {
+      "entry_type": "Zone",
+      "initiate_flow": {
+        "user": "Tilføj zone",
+        "reconfigure": "Redigér zone"
+      },
+      "step": {
+        "user": {
+          "title": "Tilføj sammensat zone",
+          "description": "Saml to eller flere sammenhængende områder, så de deler tilstedeværelse, mørkevurdering og automatisk lysstyring.",
+          "data": {
+            "name": "Zonenavn",
+            "icon": "Ikon",
+            "area_ids": "Medlemsområder"
+          }
+        },
+        "reconfigure": {
+          "title": "Redigér zone",
+          "description": "Opdatér navn, ikon eller medlemsområder for denne zone.",
+          "data": {
+            "name": "Zonenavn",
+            "icon": "Ikon",
+            "area_ids": "Medlemsområder"
+          }
+        }
+      },
+      "error": {
+        "empty_name": "Zonenavnet må ikke være tomt.",
+        "min_two_areas": "Vælg mindst to områder for at oprette en sammensat zone.",
+        "area_already_in_zone": "Et eller flere valgte områder tilhører allerede en anden zone."
+      },
+      "abort": {
+        "reconfigure_successful": "Zonen blev opdateret."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Indstillinger for Dynamic Areas",
+        "description": "Vælg hvilken kategori af indstillinger du vil tilpasse. Hverdagsgrænser kan også justeres direkte via hvert områdes konfigurationsentiteter.",
+        "menu_options": {
+          "labels_exclusions": "Lys-labels og udelukkelser",
+          "modes_sleep": "Nattilstand, pause og hold tændt",
+          "aggregates_fallback": "Sensoraggregater og valgfri fallback-belysning",
+          "scope_select": "Regler for områder og zoner"
+        }
+      },
+      "labels_exclusions": {
+        "title": "Lys-labels og udelukkelser",
+        "description": "Kobl valgfrie Home Assistant-labels til lysroller og udeluk etager, områder, entiteter eller labels.",
+        "data": {
+          "main_lights_label": "Label til hovedlys",
+          "accent_lights_label": "Label til hyggebelysning",
+          "night_lights_label": "Label til natlys",
+          "create_role_light_groups": "Opret rolle-lysgrupper hvor labels matcher",
+          "excluded_floors": "Udelukkede etager",
+          "excluded_areas": "Udelukkede områder",
+          "excluded_entities": "Udelukkede entiteter",
+          "excluded_labels": "Udelukkede labels",
+          "exclude_hidden": "Udeluk skjulte entiteter"
+        }
+      },
+      "modes_sleep": {
+        "title": "Nattilstand, pause og hold tændt",
+        "description": "Kobl valgfrie hustilstands- eller pause-entiteter og indstil overgang ved nattilstand.",
+        "data": {
+          "sleep_entity": "Nattilstand-entitet",
+          "sleep_states": "Nattilstande",
+          "sleep_behavior": "Adfærd ved nattilstand",
+          "sleep_crossover": "Skift mellem hovedlys og natlys ved overgang til/fra nat",
+          "pause_entity": "Global pause-entitet",
+          "pause_states": "Globale pause-tilstande",
+          "auto_reset_presence_hold": "Nulstil hold tændt når alle lys slukkes"
+        }
+      },
+      "aggregates_fallback": {
+        "title": "Sensoraggregater og valgfri fallback-belysning",
+        "description": "Vælg standard aggregeringsmetoder og valgfri fallback-lysstyrke/farve (lad fallback være slået fra når du bruger Dynamic Lighting).",
+        "data": {
+          "temperature_aggregation": "Aggregering for temperatur",
+          "humidity_aggregation": "Aggregering for luftfugtighed",
+          "illuminance_aggregation": "Aggregering for lysniveau",
+          "sun_elevation_threshold": "Solhøjde-grænse for mørke",
+          "fallback_lighting_enabled": "Aktivér valgfri fallback-lysstyrke og farvetemperatur",
+          "fallback_brightness_pct": "Fallback lysstyrke (dag)",
+          "fallback_color_temp_kelvin": "Fallback farvetemperatur (dag)",
+          "fallback_sleep_brightness_pct": "Fallback lysstyrke (nat)",
+          "fallback_sleep_color_temp_kelvin": "Fallback farvetemperatur (nat)"
+        }
+      },
+      "scope_select": {
+        "title": "Vælg område eller zone",
+        "description": "Vælg det område eller den zone, du vil tilpasse lysreglerne for.",
+        "data": {
+          "target_scope": "Område eller zone"
+        }
+      },
+      "scope_rules": {
+        "title": "Regler for område eller zone",
+        "description": "Tilpas valgfrie triggere, tidsvindue, pause-entitet og udelukkelser for {scope_key}.",
+        "data": {
+          "block_if_any_light_on": "Blokér auto-tænd hvis et lys allerede er tændt",
+          "turn_on_only_entities": "Kun-tænd trigger-entiteter",
+          "extra_occupancy_entities": "Ekstra tilstedeværelses-entiteter",
+          "pause_entity": "Lokal pause-entitet",
+          "pause_states": "Lokale pause-tilstande",
+          "schedule_entity": "Aktiv skema-entitet",
+          "active_after": "Aktiv efter tidspunkt",
+          "active_before": "Aktiv før tidspunkt",
+          "sleep_behavior": "Lokal adfærd ved nattilstand",
+          "excluded_entities": "Udelukkede entiteter i dette område"
+        }
+      }
+    },
+    "abort": {
+      "no_scopes_available": "Der er ingen tilgængelige områder eller zoner at konfigurere."
+    }
+  },
+  "selector": {
+    "aggregation_method": {
+      "options": {
+        "median": "Median",
+        "mean": "Gennemsnit",
+        "min": "Minimum",
+        "max": "Maksimum"
+      }
+    },
+    "sleep_behavior": {
+      "options": {
+        "night_lights_only": "Kun natlys",
+        "disabled": "Deaktivér automatisk tænding",
+        "all_lights": "Alle lys"
+      }
+    }
+  },
+  "entity": {
+    "light": {
+      "lights": {
+        "name": "Lys"
+      },
+      "main_lights": {
+        "name": "Hovedlys"
+      },
+      "accent_lights": {
+        "name": "Hyggebelysning"
+      },
+      "night_lights": {
+        "name": "Natlys"
+      }
+    },
+    "sensor": {
+      "temperature": {
+        "name": "Temperatur"
+      },
+      "humidity": {
+        "name": "Luftfugtighed"
+      },
+      "illuminance": {
+        "name": "Lysniveau"
+      }
+    },
+    "binary_sensor": {
+      "occupied": {
+        "name": "Tilstede"
+      },
+      "dark": {
+        "name": "Mørkt"
+      }
+    },
+    "switch": {
+      "auto_lighting": {
+        "name": "Automatisk lys"
+      },
+      "presence_hold": {
+        "name": "Hold lys tændt"
+      }
+    },
+    "number": {
+      "clear_delay": {
+        "name": "Sluk-forsinkelse"
+      },
+      "dark_threshold_low": {
+        "name": "Mørkegrænse lav"
+      },
+      "dark_threshold_high": {
+        "name": "Mørkegrænse høj"
+      },
+      "bright_delay": {
+        "name": "Forsinkelse ved dagslys"
+      }
+    },
+    "select": {
+      "turn_off_scope": {
+        "name": "Sluk-omfang",
+        "state": {
+          "all_lights": "Alle lys",
+          "automation_lights": "Kun automatik-lys"
+        }
+      },
+      "no_lux_behavior": {
+        "name": "Uden lyssensor",
+        "state": {
+          "always_dark": "Altid mørkt",
+          "follow_sun": "Følg solhøjde"
+        }
+      }
+    },
+    "button": {
+      "reset_to_inherited": {
+        "name": "Nulstil til arvede standarder"
+      }
+    }
+  },
+  "services": {
+    "reset_presence_hold": {
+      "name": "Nulstil hold lys tændt",
+      "description": "Fjerner hold tændt-lås for ét område eller for alle områder og zoner.",
+      "fields": {
+        "scope_key": {
+          "name": "Områdenøgle",
+          "description": "Valgfri områdenøgle såsom area:living_room eller zone:abc123. Udelad for at nulstille alle."
+        }
+      }
+    },
+    "recompute": {
+      "name": "Genberegn struktur",
+      "description": "Genindlæser etager, områder, entiteter og smarte lysgrupper fra Home Assistant med det samme."
+    },
+    "set_auto_lighting": {
+      "name": "Indstil automatisk lys",
+      "description": "Aktiverer eller deaktiverer automatisk lysstyring for et bestemt område eller en zone.",
+      "fields": {
+        "scope_key": {
+          "name": "Områdenøgle",
+          "description": "Målområde såsom area:bathroom eller zone:abc123."
+        },
+        "enabled": {
+          "name": "Aktiveret",
+          "description": "Om automatisk lysstyring skal være aktiveret for området."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "hub_not_loaded": {
+      "message": "Dynamic Areas er ikke indlæst i øjeblikket."
+    },
+    "scope_not_found": {
+      "message": "Dynamic Areas-området '{scope_key}' blev ikke fundet."
+    },
+    "invalid_dark_thresholds": {
+      "message": "Mørkegrænse lav ({low} lx) må ikke være højere end mørkegrænse høj ({high} lx)."
+    }
+  }
+}
