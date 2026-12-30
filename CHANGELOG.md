@@ -2,6 +2,11 @@
 
 All notable changes to Dynamic Areas are documented in this file.
 
+## [v1.0.1] - 2026-12-30
+
+### Fixed
+- **Home Assistant 2026.12+ device registry compatibility (`via_device_id`):** Replaced the deprecated `via_device` identifier tuple in `DeviceInfo` with `via_device_id` pointing to the registered House hub device ID, eliminating the Home Assistant 2027.8.0 deprecation warning during entity setup.
+
 ## [v1.0.0] - 2026-12-29
 
 ### Added

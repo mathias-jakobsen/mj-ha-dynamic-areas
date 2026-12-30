@@ -534,6 +534,23 @@ class TestManagerAndEntities(unittest.IsolatedAsyncioTestCase):
         subentry_ids = {sid for _, sid in recorded_batches}
         self.assertEqual(subentry_ids, {"zone_open", None})
 
+    async def test_scope_device_info_uses_via_device_id_not_via_device(self) -> None:
+        self.assertIsNotNone(self.manager.hub_device_id)
+
+        house_entity = DynamicAreasOccupiedBinarySensor(self.manager, HOUSE_SCOPE_KEY)
+        floor_entity = DynamicAreasOccupiedBinarySensor(self.manager, "floor:ground")
+        area_entity = DynamicAreasOccupiedBinarySensor(self.manager, "area:living")
+
+        self.assertNotIn("via_device", house_entity._attr_device_info)
+        self.assertNotIn("via_device_id", house_entity._attr_device_info)
+
+        for child_entity in (floor_entity, area_entity):
+            self.assertNotIn("via_device", child_entity._attr_device_info)
+            self.assertEqual(
+                child_entity._attr_device_info.get("via_device_id"),
+                self.manager.hub_device_id,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

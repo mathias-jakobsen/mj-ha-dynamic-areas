@@ -24,7 +24,10 @@ from .registry import ScopeDefinition
 
 
 def build_scope_device_info(
-    entry_id: str, scope: ScopeDefinition
+    entry_id: str,
+    scope: ScopeDefinition,
+    *,
+    hub_device_id: str | None = None,
 ) -> DeviceInfo:
     """Build Home Assistant DeviceInfo for a House, Floor, Zone, or Area scope."""
     model_map = {
@@ -34,7 +37,6 @@ def build_scope_device_info(
         SCOPE_AREA: "Area",
     }
     device_identifier = (DOMAIN, f"{entry_id}_{scope.scope_key}")
-    hub_identifier = (DOMAIN, f"{entry_id}_{HOUSE_SCOPE_KEY}")
 
     info_kwargs: dict[str, object] = {
         "identifiers": {device_identifier},
@@ -43,8 +45,8 @@ def build_scope_device_info(
         "model": model_map.get(scope.scope_type, "Area"),
         "entry_type": DeviceEntryType.SERVICE,
     }
-    if scope.scope_key != HOUSE_SCOPE_KEY:
-        info_kwargs["via_device"] = hub_identifier
+    if scope.scope_key != HOUSE_SCOPE_KEY and hub_device_id:
+        info_kwargs["via_device_id"] = hub_device_id
     return DeviceInfo(**info_kwargs)  # type: ignore[arg-type]
 
 
@@ -91,7 +93,9 @@ class DynamicAreasScopeEntity(Entity):
         scope = manager.get_scope(scope_key)
         if scope is not None:
             self._attr_device_info = build_scope_device_info(
-                manager.entry.entry_id, scope
+                manager.entry.entry_id,
+                scope,
+                hub_device_id=manager.hub_device_id,
             )
 
     @property

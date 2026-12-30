@@ -193,6 +193,7 @@ class DynamicAreasManager:
         """Initialize the manager for a single hub ConfigEntry."""
         self.hass = hass
         self.entry = entry
+        self.hub_device_id: str | None = None
         self.topology = ResolvedTopology()
         self.runtime_states: dict[str, ScopeRuntimeState] = {}
         self._unsub_state_listener: CALLBACK_TYPE | None = None
@@ -498,11 +499,28 @@ class DynamicAreasManager:
                     )
             async_dispatcher_send(self.hass, f"{SIGNAL_SCOPE_UPDATED}_{scope_key}")
 
+    def _ensure_hub_device(self) -> None:
+        """Ensure the House hub device exists and cache its registry ID for via_device_id."""
+        house_scope = self.get_scope(HOUSE_SCOPE_KEY)
+        if house_scope is None:
+            return
+        device_registry = dr.async_get(self.hass)
+        hub_device = device_registry.async_get_or_create(
+            config_entry_id=self.entry.entry_id,
+            identifiers={(DOMAIN, f"{self.entry.entry_id}_{HOUSE_SCOPE_KEY}")},
+            name=house_scope.name,
+            manufacturer="Dynamic Areas",
+            model="House",
+            entry_type=dr.DeviceEntryType.SERVICE,
+        )
+        self.hub_device_id = hub_device.id
+
     async def async_start(self) -> None:
         """Start topology indexing, state listeners, and lifecycle hooks."""
         self._is_stopping = False
         self._was_sleep_active = self.is_sleep_active()
         self.rebuild_topology(initial=True)
+        self._ensure_hub_device()
 
         # Subscribe to HA registry change events (ignoring our own devices/entities)
         @callback

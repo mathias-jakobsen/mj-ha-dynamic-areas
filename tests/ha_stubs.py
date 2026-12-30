@@ -207,6 +207,31 @@ class StubDeviceRegistry:
     def async_get(self, device_id: str) -> StubDeviceEntry | None:
         return self._devices.get(device_id)
 
+    def async_get_or_create(
+        self,
+        *,
+        config_entry_id: str,
+        identifiers: set[tuple[str, str]] | None = None,
+        name: str | None = None,
+        manufacturer: str | None = None,
+        model: str | None = None,
+        entry_type: Any = None,
+        via_device_id: str | None = None,
+        **_kwargs: Any,
+    ) -> StubDeviceEntry:
+        ident_set = set(identifiers or ())
+        for existing in self._devices.values():
+            if existing.identifiers & ident_set:
+                return existing
+        new_id = f"device_{len(self._devices) + 1}"
+        entry = StubDeviceEntry(
+            id=new_id,
+            model=model,
+            identifiers=ident_set,
+        )
+        self._devices[new_id] = entry
+        return entry
+
 
 class StubEntityRegistry:
     def __init__(self) -> None:
