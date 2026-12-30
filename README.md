@@ -43,12 +43,12 @@ Dynamic Areas works with any standard Home Assistant `light`, `binary_sensor` (`
 
 Initial setup requires zero mandatory inputs: submit the setup dialog to start discovering your house, floors, and areas immediately.
 
-- **Adding custom Zones**: Open the **Dynamic Areas** hub under **Settings -> Devices & Services** and select **Add zone** to combine two or more connected areas into a shared lighting zone.
-- **Options menu**: Click **Configure** on the hub to adjust:
+- **Adding custom Zones**: Open the **Dynamic Areas** hub under **Settings -> Devices & Services** and select **Add zone** to combine two or more connected areas into a shared lighting zone and bind optional trigger, pause, schedule, or excluded entities directly on the zone subentry. Click **Reconfigure** on any zone subentry to edit its areas or entity bindings directly.
+- **Adding optional Area rules**: Select **Add area rule** on the hub only for standalone areas that need custom entity bindings (such as a door sensor as a turn-on-only trigger, extra occupancy sensors, a local pause or schedule entity, or per-area exclusions). Each area rule appears directly under the hub for one-click **Reconfigure** without creating duplicate devices or cluttering default areas.
+- **Hub options menu**: Click **Configure** on the hub to adjust global settings:
   - **Light labels and exclusions**: Map optional Home Assistant labels to `main`, `accent`, and `night` roles, toggle role light groups, and exclude floors, areas, entities, or labels.
   - **Sleep mode, pause, and presence hold**: Bind optional `sleep_entity` and `pause_entity` entities (for example `input_select.house_mode`), choose sleep lighting behavior, enable main-to-night crossover transitions, and auto-reset **Keep lights on** when all lights turn off.
   - **Sensor aggregates and standalone fallback lighting**: Choose default aggregation methods (`median`, `mean`, `min`, `max`), sun elevation threshold, and optional standalone turn-on brightness/color for installations without Dynamic Lighting.
-  - **Area and zone rules**: Configure per-scope `block_if_any_light_on`, turn-on-only trigger entities (such as doors), extra occupancy entities, local pause entities, schedule entities, active time windows, and per-scope exclusions.
 
 ## Entities
 
@@ -129,7 +129,7 @@ Dynamic Areas is 100 % local push (`local_push`). It subscribes directly to Home
 
 - **Lights do not turn on automatically in a room**: Check that `switch.<area>_automatic_lighting` is on, `binary_sensor.<area>_dark` is `on`, no global or local pause entity is active, and the room is not blocked by `block_if_any_light_on` or an active time window.
 - **A room inside a custom Zone has no auto-lighting switch**: Expected behavior — when an area belongs to a custom Zone, the Zone takes ownership of automatic lighting so the member rooms never fight each other.
-- **Unexpected temperature reading in an aggregate**: Verify whether a warm utility sensor lacks `diagnostic` category and add it to the scope's excluded entities under **Configure -> Area and zone rules**.
+- **Unexpected temperature reading in an aggregate**: Verify whether a warm utility sensor lacks `diagnostic` category and add it to the scope's excluded entities by reconfiguring its **Zone** or adding an **Area rule** subentry under **Settings -> Devices & Services -> Dynamic Areas**.
 - **Need deeper inspection**: Download **Diagnostics** from the Dynamic Areas integration page under **Settings -> Devices & Services** to view resolved targets, hardware groups, and live scope state.
 
 ## Removal

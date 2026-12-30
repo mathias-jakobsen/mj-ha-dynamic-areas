@@ -43,16 +43,20 @@ from custom_components.dynamic_areas.const import (  # noqa: E402
     ATTR_IS_INHERITED,
     CONF_ACTIVE_AFTER,
     CONF_ACTIVE_BEFORE,
+    CONF_AREA_RULE_AREA_ID,
     CONF_BLOCK_IF_ANY_LIGHT_ON,
     CONF_BRIGHT_DELAY_SECONDS,
     CONF_CLEAR_DELAY_SECONDS,
     CONF_DARK_THRESHOLD_HIGH,
     CONF_DARK_THRESHOLD_LOW,
+    CONF_EXCLUDED_ENTITIES,
+    CONF_EXTRA_OCCUPANCY_ENTITIES,
     CONF_FALLBACK_LIGHTING_ENABLED,
     CONF_MAIN_LIGHTS_LABEL,
     CONF_NIGHT_LIGHTS_LABEL,
     CONF_NO_LUX_BEHAVIOR,
     CONF_PAUSE_ENTITY,
+    CONF_PAUSE_STATES,
     CONF_PRESENCE_HOLD,
     CONF_SCOPE_OVERRIDES,
     CONF_SLEEP_CROSSOVER,
@@ -69,6 +73,7 @@ from custom_components.dynamic_areas.const import (  # noqa: E402
     SERVICE_RECOMPUTE,
     SERVICE_RESET_PRESENCE_HOLD,
     SERVICE_SET_AUTO_LIGHTING,
+    SUBENTRY_TYPE_AREA_RULE,
     SUBENTRY_TYPE_ZONE,
     TURN_OFF_AUTOMATION_LIGHTS,
 )
@@ -550,6 +555,71 @@ class TestManagerAndEntities(unittest.IsolatedAsyncioTestCase):
                 child_entity._attr_device_info.get("via_device_id"),
                 self.manager.hub_device_id,
             )
+
+    async def test_area_rule_and_zone_subentry_bindings_precedence(self) -> None:
+        # Pantry starts with legacy scope_overrides turn_on_only_entities=["binary_sensor.pantry_door"]
+        self.assertEqual(
+            self.manager.get_turn_on_only_entities("area:pantry"),
+            ("binary_sensor.pantry_door",),
+        )
+
+        # Attach an Area rule subentry for pantry clearing turn_on_only_entities and adding pause + exclusion
+        self.hass.states.async_set("input_boolean.pantry_pause", "on", fire_event=False)
+        self.entry.subentries["rule_pantry"] = StubConfigSubentry(
+            subentry_id="rule_pantry",
+            subentry_type=SUBENTRY_TYPE_AREA_RULE,
+            title="Pantry",
+            data={
+                CONF_AREA_RULE_AREA_ID: "pantry",
+                CONF_TURN_ON_ONLY_ENTITIES: [],
+                CONF_EXTRA_OCCUPANCY_ENTITIES: ["binary_sensor.pantry_door"],
+                CONF_PAUSE_ENTITY: "input_boolean.pantry_pause",
+                CONF_PAUSE_STATES: ["on"],
+                CONF_EXCLUDED_ENTITIES: ["light.pantry_ceiling"],
+            },
+        )
+        self.manager.rebuild_topology(initial=False)
+
+        # Subentry strictly wins over legacy scope_overrides for entity-binding keys
+        self.assertEqual(self.manager.get_turn_on_only_entities("area:pantry"), ())
+        self.assertTrue(self.manager.is_scope_paused("area:pantry"))
+        pantry_scope = self.manager.get_scope("area:pantry")
+        assert pantry_scope is not None
+        self.assertIn("binary_sensor.pantry_door", pantry_scope.occupancy_entities)
+        self.assertEqual(pantry_scope.light_groups, {})
+
+        # Zone subentry bindings also take precedence while keeping live CONFIG values intact
+        self.hass.states.async_set("binary_sensor.zone_pause", "on", fire_event=False)
+        self.entry.options[CONF_SCOPE_OVERRIDES]["zone:zone_main"] = {
+            CONF_CLEAR_DELAY_SECONDS: 420,
+            CONF_EXCLUDED_ENTITIES: ["light.living_accent"],
+        }
+        self.entry.subentries["zone_main"] = StubConfigSubentry(
+            subentry_id="zone_main",
+            subentry_type=SUBENTRY_TYPE_ZONE,
+            title="Main zone",
+            data={
+                CONF_ZONE_NAME: "Main zone",
+                CONF_ZONE_AREA_IDS: ["living", "wardrobe"],
+                CONF_PAUSE_ENTITY: "binary_sensor.zone_pause",
+                CONF_PAUSE_STATES: ["on"],
+                CONF_EXCLUDED_ENTITIES: [],
+            },
+        )
+        self.manager.rebuild_topology(initial=False)
+
+        self.assertTrue(self.manager.is_scope_paused("zone:zone_main"))
+        self.assertEqual(
+            self.manager.get_effective_option("zone:zone_main", CONF_CLEAR_DELAY_SECONDS),
+            420,
+        )
+        zone_scope = self.manager.get_scope("zone:zone_main")
+        assert zone_scope is not None
+        # Empty subentry excluded_entities cleared the legacy exclusion of light.living_accent
+        self.assertIn(
+            "light.living_accent",
+            zone_scope.light_groups[GROUP_ROLE_ALL].resolved_targets,
+        )
 
 
 if __name__ == "__main__":

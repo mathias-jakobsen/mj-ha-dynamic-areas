@@ -1,4 +1,4 @@
-"""Config flow, menu-driven options flow, and zone subentry flow for Dynamic Areas."""
+"""Config flow, menu-driven options flow, and zone/area rule subentry flows for Dynamic Areas."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import (
+    area_registry as ar,
     device_registry as dr,
     entity_registry as er,
     floor_registry as fr,
@@ -45,6 +46,7 @@ from homeassistant.helpers.selector import (
 from .const import (
     AGGREGATION_METHODS,
     CONF_ACCENT_LIGHTS_LABEL,
+    CONF_AREA_RULE_AREA_ID,
     CONF_AUTO_RESET_PRESENCE_HOLD,
     CONF_CREATE_ROLE_LIGHT_GROUPS,
     CONF_EXCLUDED_AREAS,
@@ -97,14 +99,15 @@ from .const import (
     DEFAULT_ZONE_ICON,
     DOMAIN,
     SCOPE_AREA,
+    SCOPE_ENTITY_BINDING_KEYS,
     SCOPE_ZONE,
     SLEEP_BEHAVIORS,
+    SUBENTRY_TYPE_AREA_RULE,
     SUBENTRY_TYPE_ZONE,
 )
 from .manager import DynamicAreasManager
-from .registry import _iter_registry_items, _resolve_device_chain
+from .registry import _iter_registry_items, _resolve_device_chain, make_scope_key
 
-CONF_TARGET_SCOPE = "target_scope"
 MODE_ENTITY_DOMAINS = ["input_select", "select", "input_boolean", "binary_sensor", "switch"]
 SCHEDULE_DOMAINS = ["schedule", "binary_sensor", "input_boolean"]
 
@@ -312,6 +315,266 @@ def _claimed_areas_by_other_zones(
     return claimed
 
 
+def _claimed_areas_by_area_rules(
+    entry: ConfigEntry, *, ignore_subentry_id: str | None = None
+) -> set[str]:
+    """Return HA area IDs that already have a dedicated Dynamic Areas area rule subentry."""
+    claimed: set[str] = set()
+    subentries = getattr(entry, "subentries", None) or {}
+    for subentry_id, subentry in subentries.items():
+        if subentry_id == ignore_subentry_id:
+            continue
+        if getattr(subentry, "subentry_type", None) != SUBENTRY_TYPE_AREA_RULE:
+            continue
+        data = getattr(subentry, "data", {}) or {}
+        area_id = data.get(CONF_AREA_RULE_AREA_ID)
+        if isinstance(area_id, str) and area_id:
+            claimed.add(area_id)
+    return claimed
+
+
+def _resolve_area_name(hass: HomeAssistant, area_id: str, fallback: str | None = None) -> str:
+    """Resolve the current Home Assistant area display name for an area ID."""
+    area_reg = ar.async_get(hass)
+    area_entry = (
+        area_reg.async_get_area(area_id)
+        if hasattr(area_reg, "async_get_area")
+        else None
+    )
+    if area_entry is None:
+        for candidate in area_reg.async_list_areas():
+            if candidate.id == area_id:
+                area_entry = candidate
+                break
+    if area_entry is not None and getattr(area_entry, "name", None):
+        return str(area_entry.name)
+    return fallback or area_id
+
+
+def _build_available_area_rule_selector(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> tuple[SelectSelector | None, dict[str, str]]:
+    """Build a dropdown selector of standalone areas eligible for a new area rule subentry."""
+    area_reg = ar.async_get(hass)
+    excluded_areas = set(entry.options.get(CONF_EXCLUDED_AREAS, ()))
+    excluded_floors = set(entry.options.get(CONF_EXCLUDED_FLOORS, ()))
+    claimed_zones = _claimed_areas_by_other_zones(entry)
+    claimed_rules = _claimed_areas_by_area_rules(entry)
+
+    eligible: list[tuple[str, str]] = []
+    for area_entry in area_reg.async_list_areas():
+        area_id = str(area_entry.id)
+        if area_id in excluded_areas:
+            continue
+        if getattr(area_entry, "floor_id", None) in excluded_floors:
+            continue
+        if area_id in claimed_zones or area_id in claimed_rules:
+            continue
+        area_name = str(getattr(area_entry, "name", "") or area_id)
+        eligible.append((area_id, area_name))
+
+    eligible.sort(key=lambda pair: pair[1].casefold())
+    if not eligible:
+        return (None, {})
+
+    options = [
+        SelectOptionDict(value=area_id, label=area_name)
+        for area_id, area_name in eligible
+    ]
+    return (
+        SelectSelector(
+            SelectSelectorConfig(
+                options=options,
+                mode=SelectSelectorMode.DROPDOWN,
+            )
+        ),
+        dict(eligible),
+    )
+
+
+def _get_initial_scope_bindings(
+    entry: ConfigEntry,
+    scope_key: str,
+    subentry_data: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Read initial entity bindings for a scope from legacy options overlaid with subentry data."""
+    initial: dict[str, Any] = {}
+    raw_overrides = entry.options.get(CONF_SCOPE_OVERRIDES, {})
+    if isinstance(raw_overrides, Mapping):
+        legacy = raw_overrides.get(scope_key)
+        if isinstance(legacy, Mapping):
+            for key in SCOPE_ENTITY_BINDING_KEYS:
+                if key in legacy:
+                    initial[key] = legacy[key]
+    if isinstance(subentry_data, Mapping):
+        for key in SCOPE_ENTITY_BINDING_KEYS:
+            if key in subentry_data:
+                initial[key] = subentry_data[key]
+    return initial
+
+
+def _normalize_scope_entity_bindings(user_input: Mapping[str, Any]) -> dict[str, Any]:
+    """Normalize submitted per-scope entity-binding fields."""
+    return {
+        CONF_TURN_ON_ONLY_ENTITIES: list(
+            user_input.get(CONF_TURN_ON_ONLY_ENTITIES, [])
+        ),
+        CONF_EXTRA_OCCUPANCY_ENTITIES: list(
+            user_input.get(CONF_EXTRA_OCCUPANCY_ENTITIES, [])
+        ),
+        CONF_PAUSE_ENTITY: _normalize_optional_str(
+            user_input.get(CONF_PAUSE_ENTITY)
+        ),
+        CONF_PAUSE_STATES: list(
+            user_input.get(CONF_PAUSE_STATES, DEFAULT_LOCAL_PAUSE_STATES)
+        ),
+        CONF_SCHEDULE_ENTITY: _normalize_optional_str(
+            user_input.get(CONF_SCHEDULE_ENTITY)
+        ),
+        CONF_EXCLUDED_ENTITIES: list(
+            user_input.get(CONF_EXCLUDED_ENTITIES, [])
+        ),
+    }
+
+
+def _prune_legacy_scope_bindings(
+    hass: HomeAssistant, entry: ConfigEntry, scope_key: str
+) -> None:
+    """Remove migrated entity-binding keys from legacy scope_overrides without disturbing live CONFIG values."""
+    raw_overrides = entry.options.get(CONF_SCOPE_OVERRIDES)
+    if not isinstance(raw_overrides, Mapping):
+        return
+    legacy_scope = raw_overrides.get(scope_key)
+    if not isinstance(legacy_scope, Mapping):
+        return
+    if not any(key in legacy_scope for key in SCOPE_ENTITY_BINDING_KEYS):
+        return
+
+    updated_options = dict(entry.options)
+    overrides_copy: dict[str, dict[str, Any]] = {
+        key: dict(val)
+        for key, val in raw_overrides.items()
+        if isinstance(val, Mapping)
+    }
+    scope_copy = overrides_copy.get(scope_key, {})
+    for key in SCOPE_ENTITY_BINDING_KEYS:
+        scope_copy.pop(key, None)
+    if scope_copy:
+        overrides_copy[scope_key] = scope_copy
+    else:
+        overrides_copy.pop(scope_key, None)
+    updated_options[CONF_SCOPE_OVERRIDES] = overrides_copy
+
+    manager = getattr(entry, "runtime_data", None)
+    if isinstance(manager, DynamicAreasManager):
+        manager._internal_option_update = True
+    try:
+        hass.config_entries.async_update_entry(entry, options=updated_options)
+    finally:
+        if isinstance(manager, DynamicAreasManager):
+            manager._internal_option_update = False
+
+
+def _build_scope_entity_bindings_schema(
+    hass: HomeAssistant,
+    member_areas: frozenset[str],
+    initial: Mapping[str, Any],
+) -> vol.Schema:
+    """Build scoped entity-binding form schema for a Zone or Area rule subentry."""
+    local_pause_states = list(
+        initial.get(CONF_PAUSE_STATES, DEFAULT_LOCAL_PAUSE_STATES)
+    )
+    cur_turn_on_only = list(initial.get(CONF_TURN_ON_ONLY_ENTITIES, []))
+    cur_extra_occ = list(initial.get(CONF_EXTRA_OCCUPANCY_ENTITIES, []))
+    cur_pause = _normalize_optional_str(initial.get(CONF_PAUSE_ENTITY))
+    cur_schedule = _normalize_optional_str(initial.get(CONF_SCHEDULE_ENTITY))
+    cur_excluded = list(initial.get(CONF_EXCLUDED_ENTITIES, []))
+
+    turn_on_only_cfg: dict[str, Any] = {
+        "domain": ["binary_sensor", "input_boolean"],
+        "multiple": True,
+    }
+    extra_occ_cfg: dict[str, Any] = {
+        "domain": ["binary_sensor", "media_player", "input_boolean"],
+        "multiple": True,
+    }
+    pause_cfg: dict[str, Any] = {"domain": MODE_ENTITY_DOMAINS}
+    schedule_cfg: dict[str, Any] = {"domain": SCHEDULE_DOMAINS}
+    excluded_cfg: dict[str, Any] = {"multiple": True}
+
+    if member_areas:
+        turn_on_only_cfg["include_entities"] = _collect_scoped_entities(
+            hass,
+            member_areas,
+            domains=("binary_sensor", "input_boolean"),
+            include_unassigned=False,
+            always_include=cur_turn_on_only,
+        )
+        extra_occ_cfg["include_entities"] = _collect_scoped_entities(
+            hass,
+            member_areas,
+            domains=("binary_sensor", "media_player", "input_boolean"),
+            include_unassigned=False,
+            always_include=cur_extra_occ,
+        )
+        pause_cfg["include_entities"] = _collect_scoped_entities(
+            hass,
+            member_areas,
+            domains=tuple(MODE_ENTITY_DOMAINS),
+            include_unassigned=True,
+            always_include=[cur_pause] if cur_pause else (),
+        )
+        schedule_cfg["include_entities"] = _collect_scoped_entities(
+            hass,
+            member_areas,
+            domains=tuple(SCHEDULE_DOMAINS),
+            include_unassigned=True,
+            always_include=[cur_schedule] if cur_schedule else (),
+        )
+        excluded_cfg["include_entities"] = _collect_scoped_entities(
+            hass,
+            member_areas,
+            domains=("light", "binary_sensor", "sensor"),
+            include_unassigned=False,
+            always_include=cur_excluded,
+        )
+
+    return vol.Schema(
+        {
+            vol.Optional(
+                CONF_TURN_ON_ONLY_ENTITIES,
+                default=cur_turn_on_only,
+            ): EntitySelector(EntitySelectorConfig(**turn_on_only_cfg)),
+            vol.Optional(
+                CONF_EXTRA_OCCUPANCY_ENTITIES,
+                default=cur_extra_occ,
+            ): EntitySelector(EntitySelectorConfig(**extra_occ_cfg)),
+            _optional_field(
+                CONF_PAUSE_ENTITY, cur_pause
+            ): EntitySelector(EntitySelectorConfig(**pause_cfg)),
+            vol.Optional(
+                CONF_PAUSE_STATES, default=local_pause_states
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=_suggest_entity_states(
+                        hass, cur_pause, local_pause_states
+                    ),
+                    multiple=True,
+                    custom_value=True,
+                    mode=SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            _optional_field(
+                CONF_SCHEDULE_ENTITY, cur_schedule
+            ): EntitySelector(EntitySelectorConfig(**schedule_cfg)),
+            vol.Optional(
+                CONF_EXCLUDED_ENTITIES,
+                default=cur_excluded,
+            ): EntitySelector(EntitySelectorConfig(**excluded_cfg)),
+        }
+    )
+
+
 class DynamicAreasConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle initial setup and reconfiguration for Dynamic Areas."""
 
@@ -457,16 +720,15 @@ class DynamicAreasConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_supported_subentry_types(
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        """Expose Custom Zone subentries directly in the Home Assistant UI."""
-        return {SUBENTRY_TYPE_ZONE: DynamicAreasZoneSubentryFlow}
+        """Expose Zone and optional Area rule subentries directly in the Home Assistant UI."""
+        return {
+            SUBENTRY_TYPE_ZONE: DynamicAreasZoneSubentryFlow,
+            SUBENTRY_TYPE_AREA_RULE: DynamicAreasAreaRuleSubentryFlow,
+        }
 
 
 class DynamicAreasOptionsFlow(OptionsFlow):
-    """Menu-driven options flow for structural hub and per-scope settings."""
-
-    def __init__(self) -> None:
-        """Initialize options flow state."""
-        self._selected_scope_key: str | None = None
+    """Menu-driven options flow for global hub settings."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -478,7 +740,6 @@ class DynamicAreasOptionsFlow(OptionsFlow):
                 "labels_exclusions",
                 "modes_sleep",
                 "aggregates_fallback",
-                "scope_select",
             ],
         )
 
@@ -856,197 +1117,20 @@ class DynamicAreasOptionsFlow(OptionsFlow):
         )
         return self.async_show_form(step_id="aggregates_fallback", data_schema=schema)
 
-    async def async_step_scope_select(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Select a Zone or Area to configure per-scope rules."""
-        manager = getattr(self.config_entry, "runtime_data", None)
-        options_list: list[SelectOptionDict] = []
-        if isinstance(manager, DynamicAreasManager):
-            for scope_key, scope in manager.topology.scopes.items():
-                if scope.scope_type in (SCOPE_ZONE, SCOPE_AREA):
-                    prefix = "Zone" if scope.scope_type == SCOPE_ZONE else "Area"
-                    options_list.append(
-                        SelectOptionDict(value=scope_key, label=f"{prefix}: {scope.name}")
-                    )
-
-        if not options_list:
-            return self.async_abort(reason="no_scopes_available")
-
-        if user_input is not None:
-            self._selected_scope_key = str(user_input[CONF_TARGET_SCOPE])
-            return await self.async_step_scope_rules()
-
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_TARGET_SCOPE): SelectSelector(
-                    SelectSelectorConfig(
-                        options=options_list,
-                        mode=SelectSelectorMode.DROPDOWN,
-                    )
-                )
-            }
-        )
-        return self.async_show_form(step_id="scope_select", data_schema=schema)
-
-    async def async_step_scope_rules(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Configure per-area or per-zone lighting rules, triggers, schedules, and exclusions."""
-        scope_key = self._selected_scope_key
-        if not scope_key:
-            return await self.async_step_scope_select()
-
-        current_options = dict(self.config_entry.options)
-        raw_overrides = current_options.get(CONF_SCOPE_OVERRIDES, {})
-        overrides_copy: dict[str, dict[str, Any]] = {
-            key: dict(val)
-            for key, val in raw_overrides.items()
-            if isinstance(val, Mapping)
-        }
-        local = dict(overrides_copy.get(scope_key, {}))
-
-        if user_input is not None:
-            local.update(
-                {
-                    CONF_TURN_ON_ONLY_ENTITIES: list(
-                        user_input.get(CONF_TURN_ON_ONLY_ENTITIES, [])
-                    ),
-                    CONF_EXTRA_OCCUPANCY_ENTITIES: list(
-                        user_input.get(CONF_EXTRA_OCCUPANCY_ENTITIES, [])
-                    ),
-                    CONF_PAUSE_ENTITY: _normalize_optional_str(
-                        user_input.get(CONF_PAUSE_ENTITY)
-                    ),
-                    CONF_PAUSE_STATES: list(
-                        user_input.get(CONF_PAUSE_STATES, DEFAULT_LOCAL_PAUSE_STATES)
-                    ),
-                    CONF_SCHEDULE_ENTITY: _normalize_optional_str(
-                        user_input.get(CONF_SCHEDULE_ENTITY)
-                    ),
-                    CONF_EXCLUDED_ENTITIES: list(
-                        user_input.get(CONF_EXCLUDED_ENTITIES, [])
-                    ),
-                }
-            )
-            overrides_copy[scope_key] = local
-            current_options[CONF_SCOPE_OVERRIDES] = overrides_copy
-            return self.async_create_entry(data=current_options)
-
-        local_pause_states = list(
-            local.get(CONF_PAUSE_STATES, DEFAULT_LOCAL_PAUSE_STATES)
-        )
-        manager = getattr(self.config_entry, "runtime_data", None)
-        scope = (
-            manager.get_scope(scope_key)
-            if isinstance(manager, DynamicAreasManager)
-            else None
-        )
-        member_areas = frozenset(scope.member_area_ids) if scope is not None else frozenset()
-
-        cur_turn_on_only = list(local.get(CONF_TURN_ON_ONLY_ENTITIES, []))
-        cur_extra_occ = list(local.get(CONF_EXTRA_OCCUPANCY_ENTITIES, []))
-        cur_pause = _normalize_optional_str(local.get(CONF_PAUSE_ENTITY))
-        cur_schedule = _normalize_optional_str(local.get(CONF_SCHEDULE_ENTITY))
-        cur_excluded = list(local.get(CONF_EXCLUDED_ENTITIES, []))
-
-        turn_on_only_cfg: dict[str, Any] = {
-            "domain": ["binary_sensor", "input_boolean"],
-            "multiple": True,
-        }
-        extra_occ_cfg: dict[str, Any] = {
-            "domain": ["binary_sensor", "media_player", "input_boolean"],
-            "multiple": True,
-        }
-        pause_cfg: dict[str, Any] = {"domain": MODE_ENTITY_DOMAINS}
-        schedule_cfg: dict[str, Any] = {"domain": SCHEDULE_DOMAINS}
-        excluded_cfg: dict[str, Any] = {"multiple": True}
-
-        if member_areas:
-            turn_on_only_cfg["include_entities"] = _collect_scoped_entities(
-                self.hass,
-                member_areas,
-                domains=("binary_sensor", "input_boolean"),
-                include_unassigned=False,
-                always_include=cur_turn_on_only,
-            )
-            extra_occ_cfg["include_entities"] = _collect_scoped_entities(
-                self.hass,
-                member_areas,
-                domains=("binary_sensor", "media_player", "input_boolean"),
-                include_unassigned=False,
-                always_include=cur_extra_occ,
-            )
-            pause_cfg["include_entities"] = _collect_scoped_entities(
-                self.hass,
-                member_areas,
-                domains=tuple(MODE_ENTITY_DOMAINS),
-                include_unassigned=True,
-                always_include=[cur_pause] if cur_pause else (),
-            )
-            schedule_cfg["include_entities"] = _collect_scoped_entities(
-                self.hass,
-                member_areas,
-                domains=tuple(SCHEDULE_DOMAINS),
-                include_unassigned=True,
-                always_include=[cur_schedule] if cur_schedule else (),
-            )
-            excluded_cfg["include_entities"] = _collect_scoped_entities(
-                self.hass,
-                member_areas,
-                domains=("light", "binary_sensor", "sensor"),
-                include_unassigned=False,
-                always_include=cur_excluded,
-            )
-
-        schema = vol.Schema(
-            {
-                vol.Optional(
-                    CONF_TURN_ON_ONLY_ENTITIES,
-                    default=cur_turn_on_only,
-                ): EntitySelector(EntitySelectorConfig(**turn_on_only_cfg)),
-                vol.Optional(
-                    CONF_EXTRA_OCCUPANCY_ENTITIES,
-                    default=cur_extra_occ,
-                ): EntitySelector(EntitySelectorConfig(**extra_occ_cfg)),
-                _optional_field(
-                    CONF_PAUSE_ENTITY, cur_pause
-                ): EntitySelector(EntitySelectorConfig(**pause_cfg)),
-                vol.Optional(
-                    CONF_PAUSE_STATES, default=local_pause_states
-                ): SelectSelector(
-                    SelectSelectorConfig(
-                        options=_suggest_entity_states(
-                            self.hass, cur_pause, local_pause_states
-                        ),
-                        multiple=True,
-                        custom_value=True,
-                        mode=SelectSelectorMode.DROPDOWN,
-                    )
-                ),
-                _optional_field(
-                    CONF_SCHEDULE_ENTITY, cur_schedule
-                ): EntitySelector(EntitySelectorConfig(**schedule_cfg)),
-                vol.Optional(
-                    CONF_EXCLUDED_ENTITIES,
-                    default=cur_excluded,
-                ): EntitySelector(EntitySelectorConfig(**excluded_cfg)),
-            }
-        )
-        return self.async_show_form(
-            step_id="scope_rules",
-            data_schema=schema,
-            description_placeholders={"scope_key": scope_key},
-        )
-
 
 class DynamicAreasZoneSubentryFlow(ConfigSubentryFlow):
     """Add or edit a custom pooled Zone combining two or more Home Assistant areas."""
 
+    def __init__(self) -> None:
+        """Initialize pending Zone subentry state."""
+        self._pending_zone_name: str | None = None
+        self._pending_zone_icon: str = DEFAULT_ZONE_ICON
+        self._pending_zone_area_ids: list[str] = []
+
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """Create a new custom pooled Zone subentry."""
+        """Step 1: Choose name, icon, and member areas for a new Zone."""
         errors: dict[str, str] = {}
         entry = self._get_entry()
 
@@ -1063,14 +1147,10 @@ class DynamicAreasZoneSubentryFlow(ConfigSubentryFlow):
             elif set(area_ids) & claimed:
                 errors[CONF_ZONE_AREA_IDS] = "area_already_in_zone"
             else:
-                return self.async_create_entry(
-                    title=name,
-                    data={
-                        CONF_ZONE_NAME: name,
-                        CONF_ZONE_ICON: icon,
-                        CONF_ZONE_AREA_IDS: area_ids,
-                    },
-                )
+                self._pending_zone_name = name
+                self._pending_zone_icon = icon
+                self._pending_zone_area_ids = area_ids
+                return await self.async_step_rules()
 
         schema = vol.Schema(
             {
@@ -1083,10 +1163,40 @@ class DynamicAreasZoneSubentryFlow(ConfigSubentryFlow):
         )
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
 
+    async def async_step_rules(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Step 2: Configure optional entity bindings for the new Zone."""
+        if not self._pending_zone_name or not self._pending_zone_area_ids:
+            return await self.async_step_user()
+
+        if user_input is not None:
+            bindings = _normalize_scope_entity_bindings(user_input)
+            return self.async_create_entry(
+                title=self._pending_zone_name,
+                data={
+                    CONF_ZONE_NAME: self._pending_zone_name,
+                    CONF_ZONE_ICON: self._pending_zone_icon,
+                    CONF_ZONE_AREA_IDS: list(self._pending_zone_area_ids),
+                    **bindings,
+                },
+            )
+
+        schema = _build_scope_entity_bindings_schema(
+            self.hass,
+            frozenset(self._pending_zone_area_ids),
+            {},
+        )
+        return self.async_show_form(
+            step_id="rules",
+            data_schema=schema,
+            description_placeholders={"zone_name": self._pending_zone_name},
+        )
+
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """Reconfigure an existing custom pooled Zone subentry."""
+        """Step 1: Reconfigure name, icon, or member areas for an existing Zone."""
         errors: dict[str, str] = {}
         entry = self._get_entry()
         subentry = self._get_reconfigure_subentry()
@@ -1107,20 +1217,10 @@ class DynamicAreasZoneSubentryFlow(ConfigSubentryFlow):
             elif set(area_ids) & claimed:
                 errors[CONF_ZONE_AREA_IDS] = "area_already_in_zone"
             else:
-                updated_data = dict(current)
-                updated_data.update(
-                    {
-                        CONF_ZONE_NAME: name,
-                        CONF_ZONE_ICON: icon,
-                        CONF_ZONE_AREA_IDS: area_ids,
-                    }
-                )
-                return self.async_update_and_abort(
-                    entry,
-                    subentry,
-                    title=name,
-                    data=updated_data,
-                )
+                self._pending_zone_name = name
+                self._pending_zone_icon = icon
+                self._pending_zone_area_ids = area_ids
+                return await self.async_step_reconfigure_rules()
 
         schema = vol.Schema(
             {
@@ -1140,4 +1240,169 @@ class DynamicAreasZoneSubentryFlow(ConfigSubentryFlow):
         )
         return self.async_show_form(
             step_id="reconfigure", data_schema=schema, errors=errors
+        )
+
+    async def async_step_reconfigure_rules(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Step 2: Reconfigure entity bindings directly on the Zone subentry."""
+        entry = self._get_entry()
+        subentry = self._get_reconfigure_subentry()
+        current = subentry.data
+
+        zone_name = self._pending_zone_name or str(
+            current.get(CONF_ZONE_NAME, subentry.title)
+        )
+        zone_icon = (
+            self._pending_zone_icon
+            if self._pending_zone_name
+            else str(current.get(CONF_ZONE_ICON, DEFAULT_ZONE_ICON))
+        )
+        zone_area_ids = (
+            list(self._pending_zone_area_ids)
+            if self._pending_zone_area_ids
+            else list(current.get(CONF_ZONE_AREA_IDS, []))
+        )
+        zone_scope_key = make_scope_key(SCOPE_ZONE, subentry.subentry_id)
+
+        if user_input is not None:
+            bindings = _normalize_scope_entity_bindings(user_input)
+            _prune_legacy_scope_bindings(self.hass, entry, zone_scope_key)
+            updated_data = dict(current)
+            updated_data.update(
+                {
+                    CONF_ZONE_NAME: zone_name,
+                    CONF_ZONE_ICON: zone_icon,
+                    CONF_ZONE_AREA_IDS: zone_area_ids,
+                    **bindings,
+                }
+            )
+            return self.async_update_and_abort(
+                entry,
+                subentry,
+                title=zone_name,
+                data=updated_data,
+            )
+
+        initial_bindings = _get_initial_scope_bindings(entry, zone_scope_key, current)
+        schema = _build_scope_entity_bindings_schema(
+            self.hass,
+            frozenset(zone_area_ids),
+            initial_bindings,
+        )
+        return self.async_show_form(
+            step_id="reconfigure_rules",
+            data_schema=schema,
+            description_placeholders={"zone_name": zone_name},
+        )
+
+
+class DynamicAreasAreaRuleSubentryFlow(ConfigSubentryFlow):
+    """Add or directly reconfigure per-area entity bindings via an optional Area rule subentry."""
+
+    def __init__(self) -> None:
+        """Initialize pending Area rule subentry state."""
+        self._selected_area_id: str | None = None
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Step 1: Choose a standalone Home Assistant area to customize."""
+        errors: dict[str, str] = {}
+        entry = self._get_entry()
+        area_selector, _eligible_map = _build_available_area_rule_selector(
+            self.hass, entry
+        )
+
+        if user_input is not None:
+            area_id = _normalize_optional_str(user_input.get(CONF_AREA_RULE_AREA_ID))
+            all_area_ids = {
+                str(area_entry.id)
+                for area_entry in ar.async_get(self.hass).async_list_areas()
+            }
+            if not area_id or area_id not in all_area_ids:
+                errors[CONF_AREA_RULE_AREA_ID] = "area_not_found"
+            elif area_id in _claimed_areas_by_other_zones(entry):
+                errors[CONF_AREA_RULE_AREA_ID] = "area_already_in_zone"
+            elif area_id in _claimed_areas_by_area_rules(entry):
+                errors[CONF_AREA_RULE_AREA_ID] = "area_rule_already_exists"
+            else:
+                self._selected_area_id = area_id
+                return await self.async_step_rules()
+
+        if area_selector is None:
+            return self.async_abort(reason="no_areas_available")
+
+        schema = vol.Schema({vol.Required(CONF_AREA_RULE_AREA_ID): area_selector})
+        return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+
+    async def async_step_rules(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Step 2: Configure entity bindings for the selected area."""
+        area_id = self._selected_area_id
+        if not area_id:
+            return await self.async_step_user()
+
+        entry = self._get_entry()
+        area_name = _resolve_area_name(self.hass, area_id)
+        area_scope_key = make_scope_key(SCOPE_AREA, area_id)
+
+        if user_input is not None:
+            bindings = _normalize_scope_entity_bindings(user_input)
+            _prune_legacy_scope_bindings(self.hass, entry, area_scope_key)
+            return self.async_create_entry(
+                title=area_name,
+                data={
+                    CONF_AREA_RULE_AREA_ID: area_id,
+                    **bindings,
+                },
+            )
+
+        initial_bindings = _get_initial_scope_bindings(entry, area_scope_key)
+        schema = _build_scope_entity_bindings_schema(
+            self.hass,
+            frozenset({area_id}),
+            initial_bindings,
+        )
+        return self.async_show_form(
+            step_id="rules",
+            data_schema=schema,
+            description_placeholders={"area_name": area_name},
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """One-click reconfigure of entity bindings directly on an Area rule subentry."""
+        entry = self._get_entry()
+        subentry = self._get_reconfigure_subentry()
+        current = subentry.data
+        area_id = str(current.get(CONF_AREA_RULE_AREA_ID, ""))
+        area_name = _resolve_area_name(self.hass, area_id, fallback=subentry.title)
+        area_scope_key = make_scope_key(SCOPE_AREA, area_id)
+
+        if user_input is not None:
+            bindings = _normalize_scope_entity_bindings(user_input)
+            _prune_legacy_scope_bindings(self.hass, entry, area_scope_key)
+            return self.async_update_and_abort(
+                entry,
+                subentry,
+                title=area_name,
+                data={
+                    CONF_AREA_RULE_AREA_ID: area_id,
+                    **bindings,
+                },
+            )
+
+        initial_bindings = _get_initial_scope_bindings(entry, area_scope_key, current)
+        schema = _build_scope_entity_bindings_schema(
+            self.hass,
+            frozenset({area_id}) if area_id else frozenset(),
+            initial_bindings,
+        )
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=schema,
+            description_placeholders={"area_name": area_name},
         )

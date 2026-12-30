@@ -19,21 +19,28 @@ install_ha_stubs()
 from homeassistant.config_entries import AbortFlow  # noqa: E402
 
 from custom_components.dynamic_areas.config_flow import (  # noqa: E402
-    CONF_TARGET_SCOPE,
+    DynamicAreasAreaRuleSubentryFlow,
     DynamicAreasConfigFlow,
     DynamicAreasOptionsFlow,
     DynamicAreasZoneSubentryFlow,
 )
 from custom_components.dynamic_areas.const import (  # noqa: E402
+    CONF_AREA_RULE_AREA_ID,
+    CONF_CLEAR_DELAY_SECONDS,
     CONF_EXCLUDED_AREAS,
+    CONF_EXCLUDED_ENTITIES,
+    CONF_EXTRA_OCCUPANCY_ENTITIES,
     CONF_FALLBACK_LIGHTING_ENABLED,
     CONF_MAIN_LIGHTS_LABEL,
     CONF_PAUSE_ENTITY,
+    CONF_PAUSE_STATES,
     CONF_SCOPE_OVERRIDES,
     CONF_SLEEP_ENTITY,
+    CONF_TURN_ON_ONLY_ENTITIES,
     CONF_ZONE_AREA_IDS,
     CONF_ZONE_NAME,
     DOMAIN,
+    SUBENTRY_TYPE_AREA_RULE,
     SUBENTRY_TYPE_ZONE,
 )
 from custom_components.dynamic_areas.manager import DynamicAreasManager  # noqa: E402
@@ -93,7 +100,17 @@ class TestConfigAndSubentryFlows(unittest.IsolatedAsyncioTestCase):
         opts.config_entry = entry
         menu = await opts.async_step_init()
         self.assertEqual(menu["type"], "menu")
-        self.assertIn("scope_select", menu["menu_options"])
+        self.assertEqual(
+            menu["menu_options"],
+            ["labels_exclusions", "modes_sleep", "aggregates_fallback"],
+        )
+        self.assertNotIn("scope_select", menu["menu_options"])
+
+        supported_subentries = DynamicAreasConfigFlow.async_get_supported_subentry_types(entry)
+        self.assertEqual(
+            set(supported_subentries.keys()),
+            {SUBENTRY_TYPE_ZONE, SUBENTRY_TYPE_AREA_RULE},
+        )
 
         modes = await opts.async_step_modes_sleep({CONF_SLEEP_ENTITY: "input_select.house_mode"})
         self.assertEqual(modes["type"], "create_entry")
@@ -104,25 +121,25 @@ class TestConfigAndSubentryFlows(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(fallback["data"][CONF_FALLBACK_LIGHTING_ENABLED])
 
-        # Scope entity bindings step
-        scope_form = await opts.async_step_scope_select({CONF_TARGET_SCOPE: "area:living"})
-        self.assertEqual(scope_form["step_id"], "scope_rules")
-        saved_scope = await opts.async_step_scope_rules(
-            {CONF_PAUSE_ENTITY: "binary_sensor.gaming_mode"}
-        )
-        self.assertEqual(
-            saved_scope["data"][CONF_SCOPE_OVERRIDES]["area:living"][CONF_PAUSE_ENTITY],
-            "binary_sensor.gaming_mode",
-        )
-
-    async def test_zone_subentry_validation_and_reconfigure(self) -> None:
+    async def test_zone_subentry_validation_and_two_step_reconfigure(self) -> None:
         existing_sub = StubConfigSubentry(
             subentry_id="zone_1",
             subentry_type=SUBENTRY_TYPE_ZONE,
             title="Open plan",
             data={CONF_ZONE_NAME: "Open plan", CONF_ZONE_AREA_IDS: ["living", "kitchen"]},
         )
-        entry = StubConfigEntry(subentries={"zone_1": existing_sub})
+        entry = StubConfigEntry(
+            options={
+                CONF_SCOPE_OVERRIDES: {
+                    "zone:zone_1": {
+                        CONF_CLEAR_DELAY_SECONDS: 300,
+                        CONF_PAUSE_ENTITY: "binary_sensor.legacy_pause",
+                    }
+                }
+            },
+            subentries={"zone_1": existing_sub},
+        )
+        self.hass.config_entries.add(entry)
 
         sub_flow = DynamicAreasZoneSubentryFlow()
         sub_flow.hass = self.hass
@@ -140,12 +157,44 @@ class TestConfigAndSubentryFlows(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(err_dup["errors"][CONF_ZONE_AREA_IDS], "area_already_in_zone")
 
-        # Reconfigure existing zone to include entrance succeeds
+        # Two-step create: user -> rules
+        self.hass.area_registry.add(StubAreaEntry(id="hall", name="Hall", floor_id="ground"))
+        create_flow = DynamicAreasZoneSubentryFlow()
+        create_flow.hass = self.hass
+        create_flow._parent_entry = entry
+        step2 = await create_flow.async_step_user(
+            {CONF_ZONE_NAME: "Entry zone", CONF_ZONE_AREA_IDS: ["entrance", "hall"]}
+        )
+        self.assertEqual(step2["type"], "form")
+        self.assertEqual(step2["step_id"], "rules")
+        created = await create_flow.async_step_rules(
+            {
+                CONF_PAUSE_ENTITY: "binary_sensor.cleaning_mode",
+                CONF_PAUSE_STATES: ["on"],
+                CONF_EXCLUDED_ENTITIES: ["sensor.hall_utility_temp"],
+            }
+        )
+        self.assertEqual(created["type"], "create_entry")
+        self.assertEqual(created["title"], "Entry zone")
+        self.assertEqual(created["data"][CONF_PAUSE_ENTITY], "binary_sensor.cleaning_mode")
+        self.assertEqual(
+            created["data"][CONF_EXCLUDED_ENTITIES], ["sensor.hall_utility_temp"]
+        )
+
+        # Two-step reconfigure existing zone: reconfigure -> reconfigure_rules (migrates & prunes legacy binding)
         sub_flow._reconfigure_subentry = existing_sub
-        updated = await sub_flow.async_step_reconfigure(
+        reconf_step2 = await sub_flow.async_step_reconfigure(
             {
                 CONF_ZONE_NAME: "Ground open plan",
                 CONF_ZONE_AREA_IDS: ["living", "kitchen", "entrance"],
+            }
+        )
+        self.assertEqual(reconf_step2["type"], "form")
+        self.assertEqual(reconf_step2["step_id"], "reconfigure_rules")
+        updated = await sub_flow.async_step_reconfigure_rules(
+            {
+                CONF_PAUSE_ENTITY: "binary_sensor.gaming_mode",
+                CONF_PAUSE_STATES: ["on"],
             }
         )
         self.assertEqual(updated["type"], "abort")
@@ -154,6 +203,102 @@ class TestConfigAndSubentryFlows(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             existing_sub.data[CONF_ZONE_AREA_IDS], ["living", "kitchen", "entrance"]
         )
+        self.assertEqual(existing_sub.data[CONF_PAUSE_ENTITY], "binary_sensor.gaming_mode")
+        # Legacy binding key pruned while live CONFIG value remains intact
+        self.assertEqual(
+            entry.options[CONF_SCOPE_OVERRIDES]["zone:zone_1"],
+            {CONF_CLEAR_DELAY_SECONDS: 300},
+        )
+
+    async def test_area_rule_subentry_create_validation_and_reconfigure(self) -> None:
+        zone_sub = StubConfigSubentry(
+            subentry_id="zone_1",
+            subentry_type=SUBENTRY_TYPE_ZONE,
+            title="Open plan",
+            data={CONF_ZONE_NAME: "Open plan", CONF_ZONE_AREA_IDS: ["living", "kitchen"]},
+        )
+        entry = StubConfigEntry(
+            options={
+                CONF_SCOPE_OVERRIDES: {
+                    "area:entrance": {
+                        CONF_CLEAR_DELAY_SECONDS: 120,
+                        CONF_TURN_ON_ONLY_ENTITIES: ["binary_sensor.entrance_door"],
+                    }
+                }
+            },
+            subentries={"zone_1": zone_sub},
+        )
+        self.hass.config_entries.add(entry)
+
+        flow = DynamicAreasAreaRuleSubentryFlow()
+        flow.hass = self.hass
+        flow._parent_entry = entry
+
+        # Reject area claimed by a zone
+        err_zone = await flow.async_step_user({CONF_AREA_RULE_AREA_ID: "living"})
+        self.assertEqual(err_zone["errors"][CONF_AREA_RULE_AREA_ID], "area_already_in_zone")
+
+        # Reject unknown area
+        err_missing = await flow.async_step_user({CONF_AREA_RULE_AREA_ID: "nonexistent"})
+        self.assertEqual(err_missing["errors"][CONF_AREA_RULE_AREA_ID], "area_not_found")
+
+        # Create area rule for standalone entrance: user -> rules
+        step2 = await flow.async_step_user({CONF_AREA_RULE_AREA_ID: "entrance"})
+        self.assertEqual(step2["type"], "form")
+        self.assertEqual(step2["step_id"], "rules")
+        created = await flow.async_step_rules(
+            {
+                CONF_TURN_ON_ONLY_ENTITIES: ["binary_sensor.entrance_door"],
+                CONF_EXTRA_OCCUPANCY_ENTITIES: ["binary_sensor.entrance_presence"],
+            }
+        )
+        self.assertEqual(created["type"], "create_entry")
+        self.assertEqual(created["title"], "Entrance")
+        self.assertEqual(created["data"][CONF_AREA_RULE_AREA_ID], "entrance")
+        self.assertEqual(
+            created["data"][CONF_TURN_ON_ONLY_ENTITIES], ["binary_sensor.entrance_door"]
+        )
+        # Legacy binding pruned, live CONFIG clear_delay preserved
+        self.assertEqual(
+            entry.options[CONF_SCOPE_OVERRIDES]["area:entrance"],
+            {CONF_CLEAR_DELAY_SECONDS: 120},
+        )
+
+        # Register the new subentry on entry -> now no eligible standalone areas remain
+        rule_sub = StubConfigSubentry(
+            subentry_id="rule_entrance",
+            subentry_type=SUBENTRY_TYPE_AREA_RULE,
+            title="Entrance",
+            data=created["data"],
+        )
+        entry.subentries["rule_entrance"] = rule_sub
+
+        flow_dup = DynamicAreasAreaRuleSubentryFlow()
+        flow_dup.hass = self.hass
+        flow_dup._parent_entry = entry
+        abort_empty = await flow_dup.async_step_user()
+        self.assertEqual(abort_empty["type"], "abort")
+        self.assertEqual(abort_empty["reason"], "no_areas_available")
+
+        # Direct 1-click reconfigure updates bindings cleanly
+        flow_reconf = DynamicAreasAreaRuleSubentryFlow()
+        flow_reconf.hass = self.hass
+        flow_reconf._parent_entry = entry
+        flow_reconf._reconfigure_subentry = rule_sub
+        reconf_form = await flow_reconf.async_step_reconfigure()
+        self.assertEqual(reconf_form["type"], "form")
+        self.assertEqual(reconf_form["step_id"], "reconfigure")
+        reconf_done = await flow_reconf.async_step_reconfigure(
+            {
+                CONF_TURN_ON_ONLY_ENTITIES: [],
+                CONF_PAUSE_ENTITY: "input_boolean.entrance_pause",
+                CONF_PAUSE_STATES: ["on"],
+            }
+        )
+        self.assertEqual(reconf_done["type"], "abort")
+        self.assertEqual(reconf_done["reason"], "reconfigure_successful")
+        self.assertEqual(rule_sub.data[CONF_TURN_ON_ONLY_ENTITIES], [])
+        self.assertEqual(rule_sub.data[CONF_PAUSE_ENTITY], "input_boolean.entrance_pause")
 
     async def test_scope_entity_pickers_filter_to_area_and_global_helpers(self) -> None:
         from custom_components.dynamic_areas.config_flow import _collect_scoped_entities

@@ -2,6 +2,18 @@
 
 All notable changes to Dynamic Areas are documented in this file.
 
+## [v1.1.0] - 2026-12-30
+
+### Added
+- **Direct entity bindings on Zone subentries:** Creating or reconfiguring a **Zone** subentry now includes a second step for scoped entity bindings (turn-on-only triggers, extra occupancy sensors, local pause entity and states, active schedule entity, and per-zone excluded entities) directly on the zone itself.
+- **Optional Area rule subentries (`area_rule`):** Added a lightweight **Add area rule** subentry flow for standalone areas that need custom entity bindings, providing one-click **Reconfigure** directly from the Dynamic Areas integration page without creating duplicate devices or cluttering areas that use default behavior.
+
+### Changed
+- **Focused hub options menu:** Removed the redundant **Area and zone rules** entry from the hub **Configure** menu now that per-zone and per-area entity bindings live directly on **Zone** and **Area rule** subentries. Existing legacy `scope_overrides` bindings continue to work seamlessly at runtime and automatically pre-fill and migrate when edited through a subentry.
+
+### Fixed
+- **Clean reload teardown for startup listener:** Cleared the one-shot `homeassistant_started` listener reference once fired (and skipped registering it when Home Assistant is already running), eliminating the `Unable to remove unknown job listener` log error when reloading the integration.
+
 ## [v1.0.1] - 2026-12-30
 
 ### Fixed

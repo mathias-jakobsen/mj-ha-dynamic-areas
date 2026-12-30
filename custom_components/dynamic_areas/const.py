@@ -7,6 +7,7 @@ import re
 DOMAIN = "dynamic_areas"
 DEFAULT_NAME = "Dynamic Areas"
 SUBENTRY_TYPE_ZONE = "zone"
+SUBENTRY_TYPE_AREA_RULE = "area_rule"
 
 SCOPE_HOUSE = "house"
 SCOPE_FLOOR = "floor"
@@ -71,10 +72,11 @@ CONF_FALLBACK_SLEEP_COLOR_TEMP_KELVIN = "fallback_sleep_color_temp_kelvin"
 
 CONF_SCOPE_OVERRIDES = "scope_overrides"
 
-# Per-scope / Zone configuration keys
+# Per-scope / Zone / Area rule configuration keys
 CONF_ZONE_NAME = "name"
 CONF_ZONE_ICON = "icon"
 CONF_ZONE_AREA_IDS = "area_ids"
+CONF_AREA_RULE_AREA_ID = "area_id"
 
 CONF_AUTO_LIGHTING_ENABLED = "auto_lighting_enabled"
 CONF_PRESENCE_HOLD = "presence_hold"
@@ -85,6 +87,15 @@ CONF_SCHEDULE_MODE = "schedule_mode"
 CONF_SCHEDULE_ENTITY = "schedule_entity"
 CONF_ACTIVE_AFTER = "active_after"
 CONF_ACTIVE_BEFORE = "active_before"
+
+SCOPE_ENTITY_BINDING_KEYS: tuple[str, ...] = (
+    CONF_TURN_ON_ONLY_ENTITIES,
+    CONF_EXTRA_OCCUPANCY_ENTITIES,
+    CONF_PAUSE_ENTITY,
+    CONF_PAUSE_STATES,
+    CONF_SCHEDULE_ENTITY,
+    CONF_EXCLUDED_ENTITIES,
+)
 
 # Enum values
 AGGREGATION_MEDIAN = "median"

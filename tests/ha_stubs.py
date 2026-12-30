@@ -168,6 +168,9 @@ class StubAreaRegistry:
     def add(self, entry: StubAreaEntry) -> None:
         self.areas[entry.id] = entry
 
+    def async_get_area(self, area_id: str) -> StubAreaEntry | None:
+        return self.areas.get(area_id)
+
     def async_list_areas(self) -> list[StubAreaEntry]:
         return list(self.areas.values())
 

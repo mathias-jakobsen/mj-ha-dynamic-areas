@@ -45,21 +45,45 @@
       },
       "step": {
         "user": {
-          "title": "Tilføj sammensat zone",
-          "description": "Saml to eller flere sammenhængende områder, så de deler tilstedeværelse, mørkevurdering og automatisk lysstyring.",
+          "title": "Tilføj sammensat zone (trin 1 af 2)",
+          "description": "Saml to eller flere sammenhængende områder, så de deler tilstedeværelse, mørkevurdering og automatisk lysstyring. På næste trin kan du valgfrit koble trigger-, pause-, skema- eller udelukkede entiteter på zonen.",
           "data": {
             "name": "Zonenavn",
             "icon": "Ikon",
             "area_ids": "Medlemsområder"
           }
         },
+        "rules": {
+          "title": "Entiteter for zone (trin 2 af 2)",
+          "description": "Kobl valgfrie trigger-, pause-, skema- eller udelukkede entiteter til {zone_name}. Grænser, mørketilstand, nattilstand og tidsvinduer justeres direkte på zonens konfigurationsentiteter.",
+          "data": {
+            "turn_on_only_entities": "Kun-tænd trigger-entiteter",
+            "extra_occupancy_entities": "Ekstra tilstedeværelses-entiteter",
+            "pause_entity": "Lokal pause-entitet",
+            "pause_states": "Lokale pause-tilstande",
+            "schedule_entity": "Aktiv skema-entitet",
+            "excluded_entities": "Udelukkede entiteter i denne zone"
+          }
+        },
         "reconfigure": {
-          "title": "Redigér zone",
-          "description": "Opdatér navn, ikon eller medlemsområder for denne zone.",
+          "title": "Redigér zone (trin 1 af 2)",
+          "description": "Opdatér navn, ikon eller medlemsområder for denne zone. På næste trin kan du redigere trigger-, pause-, skema- og udelukkede entiteter for de valgte områder.",
           "data": {
             "name": "Zonenavn",
             "icon": "Ikon",
             "area_ids": "Medlemsområder"
+          }
+        },
+        "reconfigure_rules": {
+          "title": "Entiteter for zone (trin 2 af 2)",
+          "description": "Opdatér valgfrie trigger-, pause-, skema- eller udelukkede entiteter for {zone_name}. Grænser, mørketilstand, nattilstand og tidsvinduer justeres direkte på zonens konfigurationsentiteter.",
+          "data": {
+            "turn_on_only_entities": "Kun-tænd trigger-entiteter",
+            "extra_occupancy_entities": "Ekstra tilstedeværelses-entiteter",
+            "pause_entity": "Lokal pause-entitet",
+            "pause_states": "Lokale pause-tilstande",
+            "schedule_entity": "Aktiv skema-entitet",
+            "excluded_entities": "Udelukkede entiteter i denne zone"
           }
         }
       },
@@ -71,18 +95,66 @@
       "abort": {
         "reconfigure_successful": "Zonen blev opdateret."
       }
+    },
+    "area_rule": {
+      "entry_type": "Områderegel",
+      "initiate_flow": {
+        "user": "Tilføj områderegel",
+        "reconfigure": "Redigér områderegel"
+      },
+      "step": {
+        "user": {
+          "title": "Tilføj områderegel (trin 1 af 2)",
+          "description": "Vælg et selvstændigt område, der har brug for egne trigger-, pause-, skema- eller udelukkelses-entiteter. På næste trin vælger du entiteterne for området.",
+          "data": {
+            "area_id": "Område"
+          }
+        },
+        "rules": {
+          "title": "Entiteter for område (trin 2 af 2)",
+          "description": "Kobl valgfrie trigger-, pause-, skema- eller udelukkede entiteter til {area_name}. Hverdagsgrænser justeres fortsat direkte på områdets konfigurationsentiteter.",
+          "data": {
+            "turn_on_only_entities": "Kun-tænd trigger-entiteter",
+            "extra_occupancy_entities": "Ekstra tilstedeværelses-entiteter",
+            "pause_entity": "Lokal pause-entitet",
+            "pause_states": "Lokale pause-tilstande",
+            "schedule_entity": "Aktiv skema-entitet",
+            "excluded_entities": "Udelukkede entiteter i dette område"
+          }
+        },
+        "reconfigure": {
+          "title": "Redigér områderegel",
+          "description": "Opdatér valgfrie trigger-, pause-, skema- eller udelukkede entiteter for {area_name}.",
+          "data": {
+            "turn_on_only_entities": "Kun-tænd trigger-entiteter",
+            "extra_occupancy_entities": "Ekstra tilstedeværelses-entiteter",
+            "pause_entity": "Lokal pause-entitet",
+            "pause_states": "Lokale pause-tilstande",
+            "schedule_entity": "Aktiv skema-entitet",
+            "excluded_entities": "Udelukkede entiteter i dette område"
+          }
+        }
+      },
+      "error": {
+        "area_not_found": "Det valgte område blev ikke fundet.",
+        "area_already_in_zone": "Dette område tilhører en zone. Redigér entiteterne direkte på zonen i stedet.",
+        "area_rule_already_exists": "Der findes allerede en områderegel for dette område."
+      },
+      "abort": {
+        "no_areas_available": "Alle tilgængelige selvstændige områder har allerede en områderegel eller tilhører en zone.",
+        "reconfigure_successful": "Områdereglen blev opdateret."
+      }
     }
   },
   "options": {
     "step": {
       "init": {
         "title": "Indstillinger for Dynamic Areas",
-        "description": "Vælg hvilken kategori af indstillinger du vil tilpasse. Hverdagsgrænser kan også justeres direkte via hvert områdes konfigurationsentiteter.",
+        "description": "Vælg hvilken kategori af hub-indstillinger du vil tilpasse. Entiteter for zoner og enkelte områder redigeres direkte på Zone- og Områderegel-subentries.",
         "menu_options": {
           "labels_exclusions": "Lys-labels og udelukkelser",
           "modes_sleep": "Nattilstand, pause og hold tændt",
-          "aggregates_fallback": "Sensoraggregater og valgfri fallback-belysning",
-          "scope_select": "Regler for områder og zoner"
+          "aggregates_fallback": "Sensoraggregater og valgfri fallback-belysning"
         }
       },
       "labels_exclusions": {
@@ -131,29 +203,7 @@
           "fallback_sleep_brightness_pct": "Fallback lysstyrke (nat)",
           "fallback_sleep_color_temp_kelvin": "Fallback farvetemperatur (nat)"
         }
-      },
-      "scope_select": {
-        "title": "Vælg område eller zone",
-        "description": "Vælg det område eller den zone, du vil tilpasse lysreglerne for.",
-        "data": {
-          "target_scope": "Område eller zone"
-        }
-      },
-      "scope_rules": {
-        "title": "Entiteter for område eller zone",
-        "description": "Kobl valgfrie trigger-, pause-, skema- eller udelukkede entiteter til {scope_key}. Grænser, mørketilstand, nattilstand og tidsvinduer justeres direkte på områdets konfigurationsentiteter.",
-        "data": {
-          "turn_on_only_entities": "Kun-tænd trigger-entiteter",
-          "extra_occupancy_entities": "Ekstra tilstedeværelses-entiteter",
-          "pause_entity": "Lokal pause-entitet",
-          "pause_states": "Lokale pause-tilstande",
-          "schedule_entity": "Aktiv skema-entitet",
-          "excluded_entities": "Udelukkede entiteter i dette område"
-        }
       }
-    },
-    "abort": {
-      "no_scopes_available": "Der er ingen tilgængelige områder eller zoner at konfigurere."
     }
   },
   "selector": {

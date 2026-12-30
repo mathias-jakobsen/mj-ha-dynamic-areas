@@ -39,6 +39,7 @@ from .const import (
     CONF_ACCENT_LIGHTS_LABEL,
     CONF_ACTIVE_AFTER,
     CONF_ACTIVE_BEFORE,
+    CONF_AREA_RULE_AREA_ID,
     CONF_AUTO_LIGHTING_ENABLED,
     CONF_AUTO_RESET_PRESENCE_HOLD,
     CONF_BLOCK_IF_ANY_LIGHT_ON,
@@ -118,6 +119,7 @@ from .const import (
     SCHEDULE_MODE_ENTITY,
     SCHEDULE_MODE_TIME_WINDOW,
     SCOPE_AREA,
+    SCOPE_ENTITY_BINDING_KEYS,
     SCOPE_FLOOR,
     SCOPE_HOUSE,
     SCOPE_ZONE,
@@ -126,6 +128,7 @@ from .const import (
     SLEEP_BEHAVIOR_ALL_LIGHTS,
     SLEEP_BEHAVIOR_DISABLED,
     SLEEP_BEHAVIOR_NIGHT_ONLY,
+    SUBENTRY_TYPE_AREA_RULE,
     SUBENTRY_TYPE_ZONE,
     TURN_OFF_ALL_LIGHTS,
     TURN_OFF_AUTOMATION_LIGHTS,
@@ -198,7 +201,8 @@ class DynamicAreasManager:
         self.runtime_states: dict[str, ScopeRuntimeState] = {}
         self._unsub_state_listener: CALLBACK_TYPE | None = None
         self._unsub_registry_listeners: list[CALLBACK_TYPE] = []
-        self._unsub_lifecycle: list[CALLBACK_TYPE] = []
+        self._unsub_ha_started: CALLBACK_TYPE | None = None
+        self._unsub_ha_stop: CALLBACK_TYPE | None = None
         self._platform_sync_callbacks: list[Callable[[], None]] = []
         self._is_stopping = False
         self._internal_option_update = False
@@ -268,20 +272,58 @@ class DynamicAreasManager:
             )
         return zones
 
+    def _get_area_rule_subentry(self, area_id: str) -> Any | None:
+        """Return the Area rule subentry matching a Home Assistant area_id, if any."""
+        subentries = getattr(self.entry, "subentries", None) or {}
+        for subentry in subentries.values():
+            if getattr(subentry, "subentry_type", None) != SUBENTRY_TYPE_AREA_RULE:
+                continue
+            data = getattr(subentry, "data", {}) or {}
+            if data.get(CONF_AREA_RULE_AREA_ID) == area_id:
+                return subentry
+        return None
+
+    def _get_area_rule_scope_keys(self) -> set[str]:
+        """Return canonical area:<id> scope keys backed by Area rule subentries."""
+        keys: set[str] = set()
+        subentries = getattr(self.entry, "subentries", None) or {}
+        for subentry in subentries.values():
+            if getattr(subentry, "subentry_type", None) != SUBENTRY_TYPE_AREA_RULE:
+                continue
+            data = getattr(subentry, "data", {}) or {}
+            area_id = data.get(CONF_AREA_RULE_AREA_ID)
+            if isinstance(area_id, str) and area_id:
+                keys.add(make_scope_key(SCOPE_AREA, area_id))
+        return keys
+
     def _get_scope_override_map(self, scope_key: str) -> Mapping[str, Any]:
-        """Return merged override settings for a scope (subentry data + scope_overrides)."""
+        """Return merged override settings for a scope (subentry bindings take precedence)."""
         merged: dict[str, Any] = {}
-        if scope_key.startswith(f"{SCOPE_ZONE}:"):
-            zone_id = scope_key.split(":", 1)[1]
-            subentries = getattr(self.entry, "subentries", None) or {}
-            subentry = subentries.get(zone_id)
-            if subentry is not None:
-                merged.update(getattr(subentry, "data", {}) or {})
         all_overrides = self.options.get(CONF_SCOPE_OVERRIDES, {})
         if isinstance(all_overrides, Mapping):
             local = all_overrides.get(scope_key)
             if isinstance(local, Mapping):
                 merged.update(local)
+
+        subentry: Any | None = None
+        if scope_key.startswith(f"{SCOPE_ZONE}:"):
+            zone_id = scope_key.split(":", 1)[1]
+            subentries = getattr(self.entry, "subentries", None) or {}
+            candidate = subentries.get(zone_id)
+            if (
+                candidate is not None
+                and getattr(candidate, "subentry_type", None) == SUBENTRY_TYPE_ZONE
+            ):
+                subentry = candidate
+        elif scope_key.startswith(f"{SCOPE_AREA}:"):
+            area_id = scope_key.split(":", 1)[1]
+            subentry = self._get_area_rule_subentry(area_id)
+
+        if subentry is not None:
+            subentry_data = getattr(subentry, "data", {}) or {}
+            for key, value in subentry_data.items():
+                if key in SCOPE_ENTITY_BINDING_KEYS or key not in merged:
+                    merged[key] = value
         return merged
 
     def resolve_option(self, scope_key: str, option_key: str) -> InheritedValue:
@@ -556,21 +598,24 @@ class DynamicAreasManager:
 
         @callback
         def _on_ha_started(_event: Event) -> None:
+            self._unsub_ha_started = None
             if self._is_stopping:
                 return
             self.rebuild_topology(initial=False)
 
         @callback
         def _on_ha_stop(_event: Event) -> None:
+            self._unsub_ha_stop = None
             self._is_stopping = True
             for runtime in self.runtime_states.values():
                 runtime.cancel_timers()
 
-        self._unsub_lifecycle.append(
-            self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _on_ha_started)
-        )
-        self._unsub_lifecycle.append(
-            self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _on_ha_stop)
+        if not getattr(self.hass, "is_running", False):
+            self._unsub_ha_started = self.hass.bus.async_listen_once(
+                EVENT_HOMEASSISTANT_STARTED, _on_ha_started
+            )
+        self._unsub_ha_stop = self.hass.bus.async_listen_once(
+            EVENT_HOMEASSISTANT_STOP, _on_ha_stop
         )
 
     async def async_shutdown(self) -> None:
@@ -582,13 +627,14 @@ class DynamicAreasManager:
         for unsub in self._unsub_registry_listeners:
             unsub()
         self._unsub_registry_listeners.clear()
-        for unsub in self._unsub_lifecycle:
-            try:
-                unsub()
-            except ValueError:
-                # One-shot listeners automatically remove themselves once fired
-                pass
-        self._unsub_lifecycle.clear()
+        if self._unsub_ha_started is not None:
+            unsub_started = self._unsub_ha_started
+            self._unsub_ha_started = None
+            unsub_started()
+        if self._unsub_ha_stop is not None:
+            unsub_stop = self._unsub_ha_stop
+            self._unsub_ha_stop = None
+            unsub_stop()
         for runtime in self.runtime_states.values():
             runtime.cancel_timers()
 
@@ -600,31 +646,24 @@ class DynamicAreasManager:
         scope_excluded: dict[str, frozenset[str]] = {}
         scope_extra_occ: dict[str, tuple[str, ...]] = {}
 
-        # Gather per-scope exclusions & extra occupancy from both overrides and zone subentries
-        for scope_key, data in overrides_map.items():
-            if not isinstance(data, Mapping):
-                continue
-            excl = data.get(CONF_EXCLUDED_ENTITIES, ())
-            if excl:
-                scope_excluded[scope_key] = frozenset(str(e) for e in excl if e)
-            extra = data.get(CONF_EXTRA_OCCUPANCY_ENTITIES, ())
-            if extra:
-                scope_extra_occ[scope_key] = tuple(str(e) for e in extra if e)
-
         zones = self._get_zone_definitions()
-        for zone in zones:
-            zone_key = make_scope_key(SCOPE_ZONE, zone.zone_id)
-            local = self._get_scope_override_map(zone_key)
+        candidate_scope_keys: set[str] = set(overrides_map.keys())
+        candidate_scope_keys.update(
+            make_scope_key(SCOPE_ZONE, zone.zone_id) for zone in zones
+        )
+        candidate_scope_keys.update(self._get_area_rule_scope_keys())
+
+        # Resolve per-scope exclusions and extra occupancy authoritatively via subentry + legacy merge
+        for scope_key in candidate_scope_keys:
+            local = self._get_scope_override_map(scope_key)
             excl = local.get(CONF_EXCLUDED_ENTITIES, ())
             if excl:
-                scope_excluded[zone_key] = scope_excluded.get(zone_key, frozenset()) | frozenset(
-                    str(e) for e in excl if e
-                )
+                scope_excluded[scope_key] = frozenset(str(e) for e in excl if e)
             extra = local.get(CONF_EXTRA_OCCUPANCY_ENTITIES, ())
             if extra:
-                existing = set(scope_extra_occ.get(zone_key, ()))
-                existing.update(str(e) for e in extra if e)
-                scope_extra_occ[zone_key] = tuple(sorted(existing))
+                scope_extra_occ[scope_key] = tuple(
+                    sorted({str(e) for e in extra if e})
+                )
 
         role_labels = {
             GROUP_ROLE_MAIN: self.options.get(CONF_MAIN_LIGHTS_LABEL) or None,

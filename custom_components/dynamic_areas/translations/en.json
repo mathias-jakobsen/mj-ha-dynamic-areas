@@ -45,21 +45,45 @@
       },
       "step": {
         "user": {
-          "title": "Add custom zone",
-          "description": "Combine two or more connected areas so they share occupancy, darkness evaluation, and automatic lighting.",
+          "title": "Add custom zone (step 1 of 2)",
+          "description": "Combine two or more connected areas so they share occupancy, darkness evaluation, and automatic lighting. On the next step, you can optionally bind trigger, pause, schedule, or excluded entities.",
           "data": {
             "name": "Zone name",
             "icon": "Icon",
             "area_ids": "Member areas"
           }
         },
+        "rules": {
+          "title": "Zone entity bindings (step 2 of 2)",
+          "description": "Bind optional trigger, pause, schedule, or excluded entities for {zone_name}. Thresholds, darkness mode, sleep behavior, and time windows are adjusted directly on the zone's configuration entities.",
+          "data": {
+            "turn_on_only_entities": "Turn-on-only trigger entities",
+            "extra_occupancy_entities": "Additional occupancy entities",
+            "pause_entity": "Local pause entity",
+            "pause_states": "Local pause states",
+            "schedule_entity": "Active schedule entity",
+            "excluded_entities": "Excluded entities in this zone"
+          }
+        },
         "reconfigure": {
-          "title": "Reconfigure zone",
-          "description": "Update the name, icon, or member areas for this zone.",
+          "title": "Reconfigure zone (step 1 of 2)",
+          "description": "Update the name, icon, or member areas for this zone. On the next step, you can edit trigger, pause, schedule, and excluded entities for the selected areas.",
           "data": {
             "name": "Zone name",
             "icon": "Icon",
             "area_ids": "Member areas"
+          }
+        },
+        "reconfigure_rules": {
+          "title": "Zone entity bindings (step 2 of 2)",
+          "description": "Update optional trigger, pause, schedule, or excluded entities for {zone_name}. Thresholds, darkness mode, sleep behavior, and time windows are adjusted directly on the zone's configuration entities.",
+          "data": {
+            "turn_on_only_entities": "Turn-on-only trigger entities",
+            "extra_occupancy_entities": "Additional occupancy entities",
+            "pause_entity": "Local pause entity",
+            "pause_states": "Local pause states",
+            "schedule_entity": "Active schedule entity",
+            "excluded_entities": "Excluded entities in this zone"
           }
         }
       },
@@ -71,18 +95,66 @@
       "abort": {
         "reconfigure_successful": "Zone updated successfully."
       }
+    },
+    "area_rule": {
+      "entry_type": "Area rule",
+      "initiate_flow": {
+        "user": "Add area rule",
+        "reconfigure": "Reconfigure area rule"
+      },
+      "step": {
+        "user": {
+          "title": "Add area rule (step 1 of 2)",
+          "description": "Select a standalone area that needs custom trigger, pause, schedule, or exclusion bindings. On the next step, you can choose the entities for that area.",
+          "data": {
+            "area_id": "Area"
+          }
+        },
+        "rules": {
+          "title": "Area entity bindings (step 2 of 2)",
+          "description": "Bind optional trigger, pause, schedule, or excluded entities for {area_name}. Everyday thresholds remain editable directly on the area's configuration entities.",
+          "data": {
+            "turn_on_only_entities": "Turn-on-only trigger entities",
+            "extra_occupancy_entities": "Additional occupancy entities",
+            "pause_entity": "Local pause entity",
+            "pause_states": "Local pause states",
+            "schedule_entity": "Active schedule entity",
+            "excluded_entities": "Excluded entities in this area"
+          }
+        },
+        "reconfigure": {
+          "title": "Reconfigure area rule",
+          "description": "Update optional trigger, pause, schedule, or excluded entities for {area_name}.",
+          "data": {
+            "turn_on_only_entities": "Turn-on-only trigger entities",
+            "extra_occupancy_entities": "Additional occupancy entities",
+            "pause_entity": "Local pause entity",
+            "pause_states": "Local pause states",
+            "schedule_entity": "Active schedule entity",
+            "excluded_entities": "Excluded entities in this area"
+          }
+        }
+      },
+      "error": {
+        "area_not_found": "Selected area was not found.",
+        "area_already_in_zone": "This area belongs to a zone. Edit entity bindings on that zone instead.",
+        "area_rule_already_exists": "An area rule already exists for this area."
+      },
+      "abort": {
+        "no_areas_available": "All eligible standalone areas already have an area rule or belong to a zone.",
+        "reconfigure_successful": "Area rule updated successfully."
+      }
     }
   },
   "options": {
     "step": {
       "init": {
         "title": "Dynamic Areas options",
-        "description": "Choose which category of settings to configure. Everyday thresholds can also be adjusted directly through each scope's configuration entities.",
+        "description": "Choose which category of hub settings to configure. Per-zone and per-area entity bindings are edited directly on Zone and Area rule subentries.",
         "menu_options": {
           "labels_exclusions": "Light labels and exclusions",
           "modes_sleep": "Sleep mode, pause, and presence hold",
-          "aggregates_fallback": "Sensor aggregates and standalone fallback lighting",
-          "scope_select": "Area and zone rules"
+          "aggregates_fallback": "Sensor aggregates and standalone fallback lighting"
         }
       },
       "labels_exclusions": {
@@ -131,29 +203,7 @@
           "fallback_sleep_brightness_pct": "Fallback sleep brightness",
           "fallback_sleep_color_temp_kelvin": "Fallback sleep color temperature"
         }
-      },
-      "scope_select": {
-        "title": "Select area or zone",
-        "description": "Select the area or custom zone whose lighting rules you want to customize.",
-        "data": {
-          "target_scope": "Area or zone"
-        }
-      },
-      "scope_rules": {
-        "title": "Area and zone entity bindings",
-        "description": "Bind optional trigger, pause, schedule, or excluded entities for {scope_key}. Thresholds, darkness mode, sleep behavior, and time windows are adjusted directly on the scope's configuration entities.",
-        "data": {
-          "turn_on_only_entities": "Turn-on-only trigger entities",
-          "extra_occupancy_entities": "Additional occupancy entities",
-          "pause_entity": "Local pause entity",
-          "pause_states": "Local pause states",
-          "schedule_entity": "Active schedule entity",
-          "excluded_entities": "Excluded entities in this scope"
-        }
       }
-    },
-    "abort": {
-      "no_scopes_available": "No areas or zones are available to configure."
     }
   },
   "selector": {
