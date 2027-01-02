@@ -20,20 +20,38 @@
       },
       "reconfigure": {
         "title": "Reconfigure Dynamic Areas",
-        "description": "Update global label roles and excluded floors or areas without recreating existing entities.",
-        "data": {
-          "main_lights_label": "Main lights label",
-          "accent_lights_label": "Accent lights label",
-          "night_lights_label": "Night lights label",
-          "turn_on_only_label": "Turn-on-only trigger label",
-          "keep_on_label": "Keep-on label",
-          "excluded_floors": "Excluded floors",
-          "excluded_areas": "Excluded areas",
-          "exclude_hidden": "Exclude hidden entities"
-        },
-        "data_description": {
-          "turn_on_only_label": "Optional label for binary_sensor or input_boolean triggers (such as a door sensor) that turn lights on and immediately arm the normal clear delay.",
-          "keep_on_label": "Optional label for entities or devices (such as a TV) that never turn lights on, but hold an occupied area active while running."
+        "description": "Update global label roles, occupancy and trigger labels, and exclusions without recreating existing entities.",
+        "sections": {
+          "light_role_labels": {
+            "name": "Light role labels",
+            "description": "Assign labels to lights to classify optional main, accent, and night light groups.",
+            "data": {
+              "main_lights_label": "Main lights label",
+              "accent_lights_label": "Accent lights label",
+              "night_lights_label": "Night lights label"
+            }
+          },
+          "occupancy_trigger_labels": {
+            "name": "Occupancy and trigger labels",
+            "description": "Applies to non-light entities or devices (such as door sensors, TVs, media players, or switches) strictly within their own area and zone.",
+            "data": {
+              "turn_on_only_label": "Turn-on-only trigger label",
+              "keep_on_label": "Keep-on label"
+            },
+            "data_description": {
+              "turn_on_only_label": "Binary sensors or input booleans (such as a door sensor) that turn lights on and immediately arm the normal clear delay.",
+              "keep_on_label": "Entities or devices (such as a TV) that never turn lights on by themselves, but hold an occupied area active while running."
+            }
+          },
+          "exclusions": {
+            "name": "Exclusions",
+            "description": "Exclude floors, areas, or hidden entities from Dynamic Areas.",
+            "data": {
+              "excluded_floors": "Excluded floors",
+              "excluded_areas": "Excluded areas",
+              "exclude_hidden": "Exclude hidden entities"
+            }
+          }
         }
       }
     },
@@ -161,23 +179,41 @@
       },
       "labels_exclusions": {
         "title": "Labels and exclusions",
-        "description": "Map optional Home Assistant labels to light roles, turn-on-only triggers, and keep-on entities or devices, and exclude floors, areas, entities, or labels.",
-        "data": {
-          "main_lights_label": "Main lights label",
-          "accent_lights_label": "Accent lights label",
-          "night_lights_label": "Night lights label",
-          "turn_on_only_label": "Turn-on-only trigger label",
-          "keep_on_label": "Keep-on label",
-          "create_role_light_groups": "Create role light groups where labels match",
-          "excluded_floors": "Excluded floors",
-          "excluded_areas": "Excluded areas",
-          "excluded_entities": "Excluded entities",
-          "excluded_labels": "Excluded labels",
-          "exclude_hidden": "Exclude hidden entities"
-        },
-        "data_description": {
-          "turn_on_only_label": "Optional label for binary_sensor or input_boolean triggers (such as a door sensor) that turn lights on and immediately arm the normal clear delay.",
-          "keep_on_label": "Optional label for entities or devices (such as a TV) that never turn lights on, but hold an occupied area active while running."
+        "description": "Map optional Home Assistant labels to light roles or occupancy triggers, and exclude floors, areas, entities, or labels.",
+        "sections": {
+          "light_role_labels": {
+            "name": "Light role labels",
+            "description": "Assign labels to lights to create optional main, accent, and night light groups.",
+            "data": {
+              "main_lights_label": "Main lights label",
+              "accent_lights_label": "Accent lights label",
+              "night_lights_label": "Night lights label",
+              "create_role_light_groups": "Create role light groups where labels match"
+            }
+          },
+          "occupancy_trigger_labels": {
+            "name": "Occupancy and trigger labels",
+            "description": "Applies to non-light entities or devices (such as door sensors, TVs, media players, or switches) strictly within their own area and zone.",
+            "data": {
+              "turn_on_only_label": "Turn-on-only trigger label",
+              "keep_on_label": "Keep-on label"
+            },
+            "data_description": {
+              "turn_on_only_label": "Binary sensors or input booleans (such as a door sensor) that turn lights on and immediately arm the normal clear delay.",
+              "keep_on_label": "Entities or devices (such as a TV) that never turn lights on by themselves, but hold an occupied area active while running."
+            }
+          },
+          "exclusions": {
+            "name": "Exclusions",
+            "description": "Exclude floors, areas, entities, or labels from Dynamic Areas discovery and light groups.",
+            "data": {
+              "excluded_floors": "Excluded floors",
+              "excluded_areas": "Excluded areas",
+              "excluded_entities": "Excluded entities",
+              "excluded_labels": "Excluded labels",
+              "exclude_hidden": "Exclude hidden entities"
+            }
+          }
         }
       },
       "modes_sleep": {

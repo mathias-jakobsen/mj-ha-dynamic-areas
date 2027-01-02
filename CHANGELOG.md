@@ -2,6 +2,11 @@
 
 All notable changes to Dynamic Areas are documented in this file.
 
+## [v1.2.0-beta02] - 2027-01-02
+
+### Improved
+- **Sectioned Labels and exclusions form:** Split **Labels and exclusions** (and **Reconfigure**) into three native Home Assistant sections — **Light role labels**, **Occupancy and trigger labels**, and **Exclusions** — with clear English and Danish section titles and field descriptions separating non-light triggers and keep-on entities from light roles.
+
 ## [v1.2.0-beta01] - 2027-01-02
 
 ### Added

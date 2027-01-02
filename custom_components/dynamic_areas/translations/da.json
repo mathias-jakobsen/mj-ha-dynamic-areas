@@ -20,20 +20,38 @@
       },
       "reconfigure": {
         "title": "Genkonfigurér Dynamic Areas",
-        "description": "Opdatér globale label-roller samt udelukkede etager og områder uden at genskabe eksisterende entiteter.",
-        "data": {
-          "main_lights_label": "Label til hovedlys",
-          "accent_lights_label": "Label til hyggebelysning",
-          "night_lights_label": "Label til natlys",
-          "turn_on_only_label": "Label til kun-tænd-triggere",
-          "keep_on_label": "Label til hold-tændt",
-          "excluded_floors": "Udelukkede etager",
-          "excluded_areas": "Udelukkede områder",
-          "exclude_hidden": "Udeluk skjulte entiteter"
-        },
-        "data_description": {
-          "turn_on_only_label": "Valgfri label til binary_sensor- eller input_boolean-triggere (f.eks. en dørsensor), der tænder lyset og straks starter normal sluk-forsinkelse.",
-          "keep_on_label": "Valgfri label til entiteter eller enheder (f.eks. et TV), der aldrig tænder lyset selv, men fastholder et optaget område mens de er aktive."
+        "description": "Opdatér lysroller, tilstedeværelses- og trigger-labels samt udelukkelser uden at genskabe eksisterende entiteter.",
+        "sections": {
+          "light_role_labels": {
+            "name": "Lysrolle-labels",
+            "description": "Tildel labels til lys for at inddele i hovedlys, hyggebelysning og natlys.",
+            "data": {
+              "main_lights_label": "Label til hovedlys",
+              "accent_lights_label": "Label til hyggebelysning",
+              "night_lights_label": "Label til natlys"
+            }
+          },
+          "occupancy_trigger_labels": {
+            "name": "Tilstedeværelses- og trigger-labels",
+            "description": "Gælder for ikke-lys entiteter eller enheder (f.eks. dørsensorer, TV, medieafspillere eller kontakter) strengt inden for deres eget område og zone.",
+            "data": {
+              "turn_on_only_label": "Label til kun-tænd-triggere",
+              "keep_on_label": "Label til hold-tændt"
+            },
+            "data_description": {
+              "turn_on_only_label": "Binære sensorer eller input booleans (f.eks. en dørsensor), der tænder lyset og straks starter normal sluk-forsinkelse.",
+              "keep_on_label": "Entiteter eller enheder (f.eks. et TV), der aldrig tænder lyset selv, men fastholder et optaget område mens de er aktive."
+            }
+          },
+          "exclusions": {
+            "name": "Udelukkelser",
+            "description": "Udeluk etager, områder eller skjulte entiteter fra Dynamic Areas.",
+            "data": {
+              "excluded_floors": "Udelukkede etager",
+              "excluded_areas": "Udelukkede områder",
+              "exclude_hidden": "Udeluk skjulte entiteter"
+            }
+          }
         }
       }
     },
@@ -161,23 +179,41 @@
       },
       "labels_exclusions": {
         "title": "Labels og udelukkelser",
-        "description": "Kobl valgfrie Home Assistant-labels til lysroller, kun-tænd-triggere og hold-tændt-entiteter/enheder, samt udeluk etager, områder, entiteter eller labels.",
-        "data": {
-          "main_lights_label": "Label til hovedlys",
-          "accent_lights_label": "Label til hyggebelysning",
-          "night_lights_label": "Label til natlys",
-          "turn_on_only_label": "Label til kun-tænd-triggere",
-          "keep_on_label": "Label til hold-tændt",
-          "create_role_light_groups": "Opret rolle-lysgrupper hvor labels matcher",
-          "excluded_floors": "Udelukkede etager",
-          "excluded_areas": "Udelukkede områder",
-          "excluded_entities": "Udelukkede entiteter",
-          "excluded_labels": "Udelukkede labels",
-          "exclude_hidden": "Udeluk skjulte entiteter"
-        },
-        "data_description": {
-          "turn_on_only_label": "Valgfri label til binary_sensor- eller input_boolean-triggere (f.eks. en dørsensor), der tænder lyset og straks starter normal sluk-forsinkelse.",
-          "keep_on_label": "Valgfri label til entiteter eller enheder (f.eks. et TV), der aldrig tænder lyset selv, men fastholder et optaget område mens de er aktive."
+        "description": "Kobl valgfrie Home Assistant-labels til lysroller eller tilstedeværelses-triggere, og udeluk etager, områder, entiteter eller labels.",
+        "sections": {
+          "light_role_labels": {
+            "name": "Lysrolle-labels",
+            "description": "Tildel labels til lys for at oprette valgfrie lysgrupper for hovedlys, hyggebelysning og natlys.",
+            "data": {
+              "main_lights_label": "Label til hovedlys",
+              "accent_lights_label": "Label til hyggebelysning",
+              "night_lights_label": "Label til natlys",
+              "create_role_light_groups": "Opret rolle-lysgrupper hvor labels matcher"
+            }
+          },
+          "occupancy_trigger_labels": {
+            "name": "Tilstedeværelses- og trigger-labels",
+            "description": "Gælder for ikke-lys entiteter eller enheder (f.eks. dørsensorer, TV, medieafspillere eller kontakter) strengt inden for deres eget område og zone.",
+            "data": {
+              "turn_on_only_label": "Label til kun-tænd-triggere",
+              "keep_on_label": "Label til hold-tændt"
+            },
+            "data_description": {
+              "turn_on_only_label": "Binære sensorer eller input booleans (f.eks. en dørsensor), der tænder lyset og straks starter normal sluk-forsinkelse.",
+              "keep_on_label": "Entiteter eller enheder (f.eks. et TV), der aldrig tænder lyset selv, men fastholder et optaget område mens de er aktive."
+            }
+          },
+          "exclusions": {
+            "name": "Udelukkelser",
+            "description": "Udeluk etager, områder, entiteter eller labels fra Dynamic Areas og dets lysgrupper.",
+            "data": {
+              "excluded_floors": "Udelukkede etager",
+              "excluded_areas": "Udelukkede områder",
+              "excluded_entities": "Udelukkede entiteter",
+              "excluded_labels": "Udelukkede labels",
+              "exclude_hidden": "Udeluk skjulte entiteter"
+            }
+          }
         }
       },
       "modes_sleep": {

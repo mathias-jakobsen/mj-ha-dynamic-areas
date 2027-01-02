@@ -443,6 +443,7 @@ def install_ha_stubs() -> None:
     helpers = _mk("homeassistant.helpers")
     ar = _mk("homeassistant.helpers.area_registry")
     dr = _mk("homeassistant.helpers.device_registry")
+    data_entry_flow = _mk("homeassistant.data_entry_flow")
     er = _mk("homeassistant.helpers.entity_registry")
     fr = _mk("homeassistant.helpers.floor_registry")
     lr = _mk("homeassistant.helpers.label_registry")
@@ -530,6 +531,14 @@ def install_ha_stubs() -> None:
     core.ServiceCall = StubServiceCall
     core.CALLBACK_TYPE = Callable[[], None]
     core.callback = lambda fn: fn
+
+    # homeassistant.data_entry_flow
+    class _Section:
+        def __init__(self, schema: Any, options: dict[str, Any] | None = None) -> None:
+            self.schema = schema
+            self.options = options or {}
+
+    data_entry_flow.section = _Section
 
     # homeassistant.exceptions
     exceptions.ServiceValidationError = StubServiceValidationError

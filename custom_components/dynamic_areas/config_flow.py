@@ -16,6 +16,7 @@ from homeassistant.config_entries import (
     SubentryFlowResult,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers import (
     area_registry as ar,
     device_registry as dr,
@@ -112,6 +113,28 @@ from .registry import _iter_registry_items, _resolve_device_chain, make_scope_ke
 
 MODE_ENTITY_DOMAINS = ["input_select", "select", "input_boolean", "binary_sensor", "switch"]
 SCHEDULE_DOMAINS = ["schedule", "binary_sensor", "input_boolean"]
+
+SECTION_LIGHT_ROLE_LABELS = "light_role_labels"
+SECTION_OCCUPANCY_TRIGGER_LABELS = "occupancy_trigger_labels"
+SECTION_EXCLUSIONS = "exclusions"
+LABEL_FORM_SECTIONS: tuple[str, ...] = (
+    SECTION_LIGHT_ROLE_LABELS,
+    SECTION_OCCUPANCY_TRIGGER_LABELS,
+    SECTION_EXCLUSIONS,
+)
+
+
+def _flatten_section_input(
+    user_input: Mapping[str, Any], section_keys: tuple[str, ...]
+) -> dict[str, Any]:
+    """Flatten Home Assistant section() nested form dicts while remaining compatible with flat input."""
+    flat: dict[str, Any] = {}
+    for key, value in user_input.items():
+        if key in section_keys and isinstance(value, Mapping):
+            flat.update(value)
+        else:
+            flat[key] = value
+    return flat
 
 
 def _suggest_entity_states(
@@ -635,28 +658,29 @@ class DynamicAreasConfigFlow(ConfigFlow, domain=DOMAIN):
         current = reconfigure_entry.options
 
         if user_input is not None:
+            flat_input = _flatten_section_input(user_input, LABEL_FORM_SECTIONS)
             updated_options = dict(current)
             updated_options.update(
                 {
                     CONF_MAIN_LIGHTS_LABEL: _normalize_optional_str(
-                        user_input.get(CONF_MAIN_LIGHTS_LABEL)
+                        flat_input.get(CONF_MAIN_LIGHTS_LABEL)
                     ),
                     CONF_ACCENT_LIGHTS_LABEL: _normalize_optional_str(
-                        user_input.get(CONF_ACCENT_LIGHTS_LABEL)
+                        flat_input.get(CONF_ACCENT_LIGHTS_LABEL)
                     ),
                     CONF_NIGHT_LIGHTS_LABEL: _normalize_optional_str(
-                        user_input.get(CONF_NIGHT_LIGHTS_LABEL)
+                        flat_input.get(CONF_NIGHT_LIGHTS_LABEL)
                     ),
                     CONF_TURN_ON_ONLY_LABEL: _normalize_optional_str(
-                        user_input.get(CONF_TURN_ON_ONLY_LABEL)
+                        flat_input.get(CONF_TURN_ON_ONLY_LABEL)
                     ),
                     CONF_KEEP_ON_LABEL: _normalize_optional_str(
-                        user_input.get(CONF_KEEP_ON_LABEL)
+                        flat_input.get(CONF_KEEP_ON_LABEL)
                     ),
-                    CONF_EXCLUDED_FLOORS: list(user_input.get(CONF_EXCLUDED_FLOORS, [])),
-                    CONF_EXCLUDED_AREAS: list(user_input.get(CONF_EXCLUDED_AREAS, [])),
+                    CONF_EXCLUDED_FLOORS: list(flat_input.get(CONF_EXCLUDED_FLOORS, [])),
+                    CONF_EXCLUDED_AREAS: list(flat_input.get(CONF_EXCLUDED_AREAS, [])),
                     CONF_EXCLUDE_HIDDEN: bool(
-                        user_input.get(CONF_EXCLUDE_HIDDEN, DEFAULT_EXCLUDE_HIDDEN)
+                        flat_input.get(CONF_EXCLUDE_HIDDEN, DEFAULT_EXCLUDE_HIDDEN)
                     ),
                 }
             )
@@ -668,43 +692,80 @@ class DynamicAreasConfigFlow(ConfigFlow, domain=DOMAIN):
         excluded_floors_cur = list(current.get(CONF_EXCLUDED_FLOORS, []))
         schema = vol.Schema(
             {
-                _optional_field(
-                    CONF_MAIN_LIGHTS_LABEL, current.get(CONF_MAIN_LIGHTS_LABEL)
-                ): _build_label_selector(
-                    self.hass, current_values=current.get(CONF_MAIN_LIGHTS_LABEL)
+                vol.Required(SECTION_LIGHT_ROLE_LABELS): section(
+                    vol.Schema(
+                        {
+                            _optional_field(
+                                CONF_MAIN_LIGHTS_LABEL,
+                                current.get(CONF_MAIN_LIGHTS_LABEL),
+                            ): _build_label_selector(
+                                self.hass,
+                                current_values=current.get(CONF_MAIN_LIGHTS_LABEL),
+                            ),
+                            _optional_field(
+                                CONF_ACCENT_LIGHTS_LABEL,
+                                current.get(CONF_ACCENT_LIGHTS_LABEL),
+                            ): _build_label_selector(
+                                self.hass,
+                                current_values=current.get(CONF_ACCENT_LIGHTS_LABEL),
+                            ),
+                            _optional_field(
+                                CONF_NIGHT_LIGHTS_LABEL,
+                                current.get(CONF_NIGHT_LIGHTS_LABEL),
+                            ): _build_label_selector(
+                                self.hass,
+                                current_values=current.get(CONF_NIGHT_LIGHTS_LABEL),
+                            ),
+                        }
+                    ),
+                    {"collapsed": False},
                 ),
-                _optional_field(
-                    CONF_ACCENT_LIGHTS_LABEL, current.get(CONF_ACCENT_LIGHTS_LABEL)
-                ): _build_label_selector(
-                    self.hass, current_values=current.get(CONF_ACCENT_LIGHTS_LABEL)
+                vol.Required(SECTION_OCCUPANCY_TRIGGER_LABELS): section(
+                    vol.Schema(
+                        {
+                            _optional_field(
+                                CONF_TURN_ON_ONLY_LABEL,
+                                current.get(CONF_TURN_ON_ONLY_LABEL),
+                            ): _build_label_selector(
+                                self.hass,
+                                current_values=current.get(CONF_TURN_ON_ONLY_LABEL),
+                            ),
+                            _optional_field(
+                                CONF_KEEP_ON_LABEL,
+                                current.get(CONF_KEEP_ON_LABEL),
+                            ): _build_label_selector(
+                                self.hass,
+                                current_values=current.get(CONF_KEEP_ON_LABEL),
+                            ),
+                        }
+                    ),
+                    {"collapsed": False},
                 ),
-                _optional_field(
-                    CONF_NIGHT_LIGHTS_LABEL, current.get(CONF_NIGHT_LIGHTS_LABEL)
-                ): _build_label_selector(
-                    self.hass, current_values=current.get(CONF_NIGHT_LIGHTS_LABEL)
+                vol.Required(SECTION_EXCLUSIONS): section(
+                    vol.Schema(
+                        {
+                            vol.Optional(
+                                CONF_EXCLUDED_FLOORS,
+                                default=excluded_floors_cur,
+                            ): _build_floor_selector(
+                                self.hass, current_values=excluded_floors_cur
+                            ),
+                            vol.Optional(
+                                CONF_EXCLUDED_AREAS,
+                                default=list(current.get(CONF_EXCLUDED_AREAS, [])),
+                            ): AreaSelector(AreaSelectorConfig(multiple=True)),
+                            vol.Optional(
+                                CONF_EXCLUDE_HIDDEN,
+                                default=bool(
+                                    current.get(
+                                        CONF_EXCLUDE_HIDDEN, DEFAULT_EXCLUDE_HIDDEN
+                                    )
+                                ),
+                            ): BooleanSelector(),
+                        }
+                    ),
+                    {"collapsed": False},
                 ),
-                _optional_field(
-                    CONF_TURN_ON_ONLY_LABEL, current.get(CONF_TURN_ON_ONLY_LABEL)
-                ): _build_label_selector(
-                    self.hass, current_values=current.get(CONF_TURN_ON_ONLY_LABEL)
-                ),
-                _optional_field(
-                    CONF_KEEP_ON_LABEL, current.get(CONF_KEEP_ON_LABEL)
-                ): _build_label_selector(
-                    self.hass, current_values=current.get(CONF_KEEP_ON_LABEL)
-                ),
-                vol.Optional(
-                    CONF_EXCLUDED_FLOORS,
-                    default=excluded_floors_cur,
-                ): _build_floor_selector(self.hass, current_values=excluded_floors_cur),
-                vol.Optional(
-                    CONF_EXCLUDED_AREAS,
-                    default=list(current.get(CONF_EXCLUDED_AREAS, [])),
-                ): AreaSelector(AreaSelectorConfig(multiple=True)),
-                vol.Optional(
-                    CONF_EXCLUDE_HIDDEN,
-                    default=bool(current.get(CONF_EXCLUDE_HIDDEN, DEFAULT_EXCLUDE_HIDDEN)),
-                ): BooleanSelector(),
             }
         )
         return self.async_show_form(step_id="reconfigure", data_schema=schema)
@@ -746,41 +807,42 @@ class DynamicAreasOptionsFlow(OptionsFlow):
     async def async_step_labels_exclusions(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Configure light role labels and global exclusions."""
+        """Configure light role labels, occupancy/trigger labels, and global exclusions."""
         current = self.config_entry.options
         if user_input is not None:
+            flat_input = _flatten_section_input(user_input, LABEL_FORM_SECTIONS)
             updated = dict(current)
             updated.update(
                 {
                     CONF_MAIN_LIGHTS_LABEL: _normalize_optional_str(
-                        user_input.get(CONF_MAIN_LIGHTS_LABEL)
+                        flat_input.get(CONF_MAIN_LIGHTS_LABEL)
                     ),
                     CONF_ACCENT_LIGHTS_LABEL: _normalize_optional_str(
-                        user_input.get(CONF_ACCENT_LIGHTS_LABEL)
+                        flat_input.get(CONF_ACCENT_LIGHTS_LABEL)
                     ),
                     CONF_NIGHT_LIGHTS_LABEL: _normalize_optional_str(
-                        user_input.get(CONF_NIGHT_LIGHTS_LABEL)
+                        flat_input.get(CONF_NIGHT_LIGHTS_LABEL)
                     ),
                     CONF_TURN_ON_ONLY_LABEL: _normalize_optional_str(
-                        user_input.get(CONF_TURN_ON_ONLY_LABEL)
+                        flat_input.get(CONF_TURN_ON_ONLY_LABEL)
                     ),
                     CONF_KEEP_ON_LABEL: _normalize_optional_str(
-                        user_input.get(CONF_KEEP_ON_LABEL)
+                        flat_input.get(CONF_KEEP_ON_LABEL)
                     ),
                     CONF_CREATE_ROLE_LIGHT_GROUPS: bool(
-                        user_input.get(
+                        flat_input.get(
                             CONF_CREATE_ROLE_LIGHT_GROUPS,
                             DEFAULT_CREATE_ROLE_LIGHT_GROUPS,
                         )
                     ),
-                    CONF_EXCLUDED_FLOORS: list(user_input.get(CONF_EXCLUDED_FLOORS, [])),
-                    CONF_EXCLUDED_AREAS: list(user_input.get(CONF_EXCLUDED_AREAS, [])),
+                    CONF_EXCLUDED_FLOORS: list(flat_input.get(CONF_EXCLUDED_FLOORS, [])),
+                    CONF_EXCLUDED_AREAS: list(flat_input.get(CONF_EXCLUDED_AREAS, [])),
                     CONF_EXCLUDED_ENTITIES: list(
-                        user_input.get(CONF_EXCLUDED_ENTITIES, [])
+                        flat_input.get(CONF_EXCLUDED_ENTITIES, [])
                     ),
-                    CONF_EXCLUDED_LABELS: list(user_input.get(CONF_EXCLUDED_LABELS, [])),
+                    CONF_EXCLUDED_LABELS: list(flat_input.get(CONF_EXCLUDED_LABELS, [])),
                     CONF_EXCLUDE_HIDDEN: bool(
-                        user_input.get(CONF_EXCLUDE_HIDDEN, DEFAULT_EXCLUDE_HIDDEN)
+                        flat_input.get(CONF_EXCLUDE_HIDDEN, DEFAULT_EXCLUDE_HIDDEN)
                     ),
                 }
             )
@@ -790,62 +852,101 @@ class DynamicAreasOptionsFlow(OptionsFlow):
         excluded_labels_cur = list(current.get(CONF_EXCLUDED_LABELS, []))
         schema = vol.Schema(
             {
-                _optional_field(
-                    CONF_MAIN_LIGHTS_LABEL, current.get(CONF_MAIN_LIGHTS_LABEL)
-                ): _build_label_selector(
-                    self.hass, current_values=current.get(CONF_MAIN_LIGHTS_LABEL)
-                ),
-                _optional_field(
-                    CONF_ACCENT_LIGHTS_LABEL, current.get(CONF_ACCENT_LIGHTS_LABEL)
-                ): _build_label_selector(
-                    self.hass, current_values=current.get(CONF_ACCENT_LIGHTS_LABEL)
-                ),
-                _optional_field(
-                    CONF_NIGHT_LIGHTS_LABEL, current.get(CONF_NIGHT_LIGHTS_LABEL)
-                ): _build_label_selector(
-                    self.hass, current_values=current.get(CONF_NIGHT_LIGHTS_LABEL)
-                ),
-                _optional_field(
-                    CONF_TURN_ON_ONLY_LABEL, current.get(CONF_TURN_ON_ONLY_LABEL)
-                ): _build_label_selector(
-                    self.hass, current_values=current.get(CONF_TURN_ON_ONLY_LABEL)
-                ),
-                _optional_field(
-                    CONF_KEEP_ON_LABEL, current.get(CONF_KEEP_ON_LABEL)
-                ): _build_label_selector(
-                    self.hass, current_values=current.get(CONF_KEEP_ON_LABEL)
-                ),
-                vol.Optional(
-                    CONF_CREATE_ROLE_LIGHT_GROUPS,
-                    default=bool(
-                        current.get(
-                            CONF_CREATE_ROLE_LIGHT_GROUPS,
-                            DEFAULT_CREATE_ROLE_LIGHT_GROUPS,
-                        )
+                vol.Required(SECTION_LIGHT_ROLE_LABELS): section(
+                    vol.Schema(
+                        {
+                            _optional_field(
+                                CONF_MAIN_LIGHTS_LABEL,
+                                current.get(CONF_MAIN_LIGHTS_LABEL),
+                            ): _build_label_selector(
+                                self.hass,
+                                current_values=current.get(CONF_MAIN_LIGHTS_LABEL),
+                            ),
+                            _optional_field(
+                                CONF_ACCENT_LIGHTS_LABEL,
+                                current.get(CONF_ACCENT_LIGHTS_LABEL),
+                            ): _build_label_selector(
+                                self.hass,
+                                current_values=current.get(CONF_ACCENT_LIGHTS_LABEL),
+                            ),
+                            _optional_field(
+                                CONF_NIGHT_LIGHTS_LABEL,
+                                current.get(CONF_NIGHT_LIGHTS_LABEL),
+                            ): _build_label_selector(
+                                self.hass,
+                                current_values=current.get(CONF_NIGHT_LIGHTS_LABEL),
+                            ),
+                            vol.Optional(
+                                CONF_CREATE_ROLE_LIGHT_GROUPS,
+                                default=bool(
+                                    current.get(
+                                        CONF_CREATE_ROLE_LIGHT_GROUPS,
+                                        DEFAULT_CREATE_ROLE_LIGHT_GROUPS,
+                                    )
+                                ),
+                            ): BooleanSelector(),
+                        }
                     ),
-                ): BooleanSelector(),
-                vol.Optional(
-                    CONF_EXCLUDED_FLOORS,
-                    default=excluded_floors_cur,
-                ): _build_floor_selector(self.hass, current_values=excluded_floors_cur),
-                vol.Optional(
-                    CONF_EXCLUDED_AREAS,
-                    default=list(current.get(CONF_EXCLUDED_AREAS, [])),
-                ): AreaSelector(AreaSelectorConfig(multiple=True)),
-                vol.Optional(
-                    CONF_EXCLUDED_ENTITIES,
-                    default=list(current.get(CONF_EXCLUDED_ENTITIES, [])),
-                ): EntitySelector(EntitySelectorConfig(multiple=True)),
-                vol.Optional(
-                    CONF_EXCLUDED_LABELS,
-                    default=excluded_labels_cur,
-                ): _build_label_selector(
-                    self.hass, multiple=True, current_values=excluded_labels_cur
+                    {"collapsed": False},
                 ),
-                vol.Optional(
-                    CONF_EXCLUDE_HIDDEN,
-                    default=bool(current.get(CONF_EXCLUDE_HIDDEN, DEFAULT_EXCLUDE_HIDDEN)),
-                ): BooleanSelector(),
+                vol.Required(SECTION_OCCUPANCY_TRIGGER_LABELS): section(
+                    vol.Schema(
+                        {
+                            _optional_field(
+                                CONF_TURN_ON_ONLY_LABEL,
+                                current.get(CONF_TURN_ON_ONLY_LABEL),
+                            ): _build_label_selector(
+                                self.hass,
+                                current_values=current.get(CONF_TURN_ON_ONLY_LABEL),
+                            ),
+                            _optional_field(
+                                CONF_KEEP_ON_LABEL,
+                                current.get(CONF_KEEP_ON_LABEL),
+                            ): _build_label_selector(
+                                self.hass,
+                                current_values=current.get(CONF_KEEP_ON_LABEL),
+                            ),
+                        }
+                    ),
+                    {"collapsed": False},
+                ),
+                vol.Required(SECTION_EXCLUSIONS): section(
+                    vol.Schema(
+                        {
+                            vol.Optional(
+                                CONF_EXCLUDED_FLOORS,
+                                default=excluded_floors_cur,
+                            ): _build_floor_selector(
+                                self.hass, current_values=excluded_floors_cur
+                            ),
+                            vol.Optional(
+                                CONF_EXCLUDED_AREAS,
+                                default=list(current.get(CONF_EXCLUDED_AREAS, [])),
+                            ): AreaSelector(AreaSelectorConfig(multiple=True)),
+                            vol.Optional(
+                                CONF_EXCLUDED_ENTITIES,
+                                default=list(current.get(CONF_EXCLUDED_ENTITIES, [])),
+                            ): EntitySelector(EntitySelectorConfig(multiple=True)),
+                            vol.Optional(
+                                CONF_EXCLUDED_LABELS,
+                                default=excluded_labels_cur,
+                            ): _build_label_selector(
+                                self.hass,
+                                multiple=True,
+                                current_values=excluded_labels_cur,
+                            ),
+                            vol.Optional(
+                                CONF_EXCLUDE_HIDDEN,
+                                default=bool(
+                                    current.get(
+                                        CONF_EXCLUDE_HIDDEN, DEFAULT_EXCLUDE_HIDDEN
+                                    )
+                                ),
+                            ): BooleanSelector(),
+                        }
+                    ),
+                    {"collapsed": False},
+                ),
             }
         )
         return self.async_show_form(step_id="labels_exclusions", data_schema=schema)

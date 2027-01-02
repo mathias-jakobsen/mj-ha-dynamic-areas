@@ -92,12 +92,17 @@ class TestConfigAndSubentryFlows(unittest.IsolatedAsyncioTestCase):
         reconf = DynamicAreasConfigFlow()
         reconf.hass = self.hass
         reconf._reconfigure_entry = entry
+        reconf_form = await reconf.async_step_reconfigure()
+        self.assertEqual(reconf_form["type"], "form")
+        self.assertEqual(reconf_form["step_id"], "reconfigure")
         result = await reconf.async_step_reconfigure(
             {
-                CONF_MAIN_LIGHTS_LABEL: "main_lights",
-                CONF_TURN_ON_ONLY_LABEL: "turn_on_only",
-                CONF_KEEP_ON_LABEL: "keep_on",
-                CONF_EXCLUDED_AREAS: ["entrance"],
+                "light_role_labels": {CONF_MAIN_LIGHTS_LABEL: "main_lights"},
+                "occupancy_trigger_labels": {
+                    CONF_TURN_ON_ONLY_LABEL: "turn_on_only",
+                    CONF_KEEP_ON_LABEL: "keep_on",
+                },
+                "exclusions": {CONF_EXCLUDED_AREAS: ["entrance"]},
             }
         )
         self.assertEqual(result["type"], "abort")
@@ -117,11 +122,17 @@ class TestConfigAndSubentryFlows(unittest.IsolatedAsyncioTestCase):
         )
         self.assertNotIn("scope_select", menu["menu_options"])
 
+        labels_form = await opts.async_step_labels_exclusions()
+        self.assertEqual(labels_form["type"], "form")
+        self.assertEqual(labels_form["step_id"], "labels_exclusions")
         labels_res = await opts.async_step_labels_exclusions(
             {
-                CONF_MAIN_LIGHTS_LABEL: "main_lights",
-                CONF_TURN_ON_ONLY_LABEL: "turn_on_only",
-                CONF_KEEP_ON_LABEL: "keep_on",
+                "light_role_labels": {CONF_MAIN_LIGHTS_LABEL: "main_lights"},
+                "occupancy_trigger_labels": {
+                    CONF_TURN_ON_ONLY_LABEL: "turn_on_only",
+                    CONF_KEEP_ON_LABEL: "keep_on",
+                },
+                "exclusions": {},
             }
         )
         self.assertEqual(labels_res["type"], "create_entry")
