@@ -69,6 +69,10 @@ class DynamicAreasAutoLightingSwitch(DynamicAreasScopeEntity, SwitchEntity):
         """Return True if automatic lighting is enabled."""
         return self.manager.is_auto_lighting_enabled(self.scope_key)
 
+    def _compute_state_snapshot(self) -> tuple[bool, bool]:
+        """Return a comparable snapshot of switch availability and state."""
+        return (self.available, self.is_on)
+
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Enable automatic lighting."""
         await self.manager.async_set_option(
@@ -96,6 +100,10 @@ class DynamicAreasPresenceHoldSwitch(DynamicAreasScopeEntity, SwitchEntity):
     def is_on(self) -> bool:
         """Return True if presence hold is currently active."""
         return self.manager.is_presence_hold_active(self.scope_key)
+
+    def _compute_state_snapshot(self) -> tuple[bool, bool]:
+        """Return a comparable snapshot of switch availability and state."""
+        return (self.available, self.is_on)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Activate presence hold."""
@@ -125,6 +133,10 @@ class DynamicAreasBlockIfAnyLightOnSwitch(DynamicAreasScopeEntity, SwitchEntity)
                 self.scope_key, CONF_BLOCK_IF_ANY_LIGHT_ON, False
             )
         )
+
+    def _compute_state_snapshot(self) -> tuple[bool, bool]:
+        """Return a comparable snapshot of switch availability and state."""
+        return (self.available, self.is_on)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Enable block-if-any-light-on."""

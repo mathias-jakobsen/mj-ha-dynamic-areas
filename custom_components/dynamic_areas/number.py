@@ -169,6 +169,10 @@ class DynamicAreasConfigNumber(DynamicAreasScopeEntity, NumberEntity):
             ATTR_INHERITED_FROM: resolved.inherited_from,
         }
 
+    def _compute_state_snapshot(self) -> tuple[Any, ...]:
+        """Return a comparable snapshot of number state and attributes."""
+        return (self.available, self.native_value, self.extra_state_attributes)
+
     async def async_set_native_value(self, value: float) -> None:
         """Validate cross-bounds and persist value directly into entry.options."""
         int_value = int(round(float(value)))

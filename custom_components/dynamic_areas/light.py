@@ -282,6 +282,22 @@ class DynamicAreasLightGroup(DynamicAreasScopeEntity, LightEntity):
             ATTR_TOTAL_LIGHTS_COUNT: len(group.concrete_lights) if group is not None else 0,
         }
 
+    def _compute_state_snapshot(self) -> tuple[Any, ...]:
+        """Return a comparable snapshot of light group state and attributes."""
+        return (
+            self.available,
+            self.is_on,
+            self.brightness,
+            self.color_temp_kelvin,
+            self.min_color_temp_kelvin,
+            self.max_color_temp_kelvin,
+            self.hs_color,
+            self.rgb_color,
+            self.supported_color_modes,
+            self.color_mode,
+            self.extra_state_attributes,
+        )
+
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn on group lights, adjusting only active lights when already on."""
         group = self._group_targets

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
@@ -74,6 +75,9 @@ def add_entities_grouped_by_subentry(
             async_add_entities(batch, config_subentry_id=subentry_id)
 
 
+_UNSET = object()
+
+
 class DynamicAreasScopeEntity(Entity):
     """Base entity bound to a Dynamic Areas House, Floor, Zone, or Area scope."""
 
@@ -89,6 +93,7 @@ class DynamicAreasScopeEntity(Entity):
         """Initialize base scope entity."""
         self.manager = manager
         self.scope_key = scope_key
+        self._last_state_snapshot: Any = _UNSET
         self._attr_unique_id = f"{manager.entry.entry_id}_{scope_key}_{unique_suffix}"
         scope = manager.get_scope(scope_key)
         if scope is not None:
@@ -108,12 +113,21 @@ class DynamicAreasScopeEntity(Entity):
         """Return True while the backing scope exists in topology."""
         return self.scope is not None
 
+    def _compute_state_snapshot(self) -> Any:
+        """Return a comparable snapshot of this entity's state and attributes."""
+        return (self.available,)
+
     async def async_added_to_hass(self) -> None:
         """Subscribe to live updates for this scope."""
         await super().async_added_to_hass()
+        self._last_state_snapshot = self._compute_state_snapshot()
 
         @callback
         def _handle_scope_update() -> None:
+            snapshot = self._compute_state_snapshot()
+            if snapshot == self._last_state_snapshot:
+                return
+            self._last_state_snapshot = snapshot
             self.async_write_ha_state()
 
         self.async_on_remove(

@@ -120,6 +120,7 @@ from .const import (
     KEEP_ON_SPEAKER_ACTIVE_STATES,
     KEEP_ON_TV_ACTIVE_STATES,
     KEEP_ON_TV_DEVICE_CLASSES,
+    REGISTRY_REBUILD_DEBOUNCE_SECONDS,
     SCHEDULE_MODE_ALWAYS,
     SCHEDULE_MODE_ENTITY,
     SCHEDULE_MODE_TIME_WINDOW,
@@ -194,6 +195,18 @@ class ScopeRuntimeState:
             self.bright_timer()
             self.bright_timer = None
 
+    def state_snapshot(self) -> tuple[Any, ...]:
+        """Return a comparable snapshot of recomputed runtime state."""
+        return (
+            self.is_occupied,
+            self.has_hold_occupancy,
+            self.has_keep_on,
+            self.is_dark,
+            self.temperature,
+            self.humidity,
+            self.illuminance,
+        )
+
 
 class DynamicAreasManager:
     """Central runtime coordinator for Dynamic Areas."""
@@ -206,7 +219,9 @@ class DynamicAreasManager:
         self.topology = ResolvedTopology()
         self.runtime_states: dict[str, ScopeRuntimeState] = {}
         self._unsub_state_listener: CALLBACK_TYPE | None = None
+        self._tracked_entity_ids: tuple[str, ...] = ()
         self._unsub_registry_listeners: list[CALLBACK_TYPE] = []
+        self._unsub_registry_debounce: CALLBACK_TYPE | None = None
         self._unsub_ha_started: CALLBACK_TYPE | None = None
         self._unsub_ha_stop: CALLBACK_TYPE | None = None
         self._platform_sync_callbacks: list[Callable[[], None]] = []
@@ -569,6 +584,32 @@ class DynamicAreasManager:
         )
         self.hub_device_id = hub_device.id
 
+    def _cancel_registry_debounce(self) -> None:
+        """Cancel any pending debounced topology rebuild timer."""
+        if self._unsub_registry_debounce is not None:
+            self._unsub_registry_debounce()
+            self._unsub_registry_debounce = None
+
+    @callback
+    def _schedule_topology_rebuild(self) -> None:
+        """Coalesce burst registry update events into a single deferred topology rebuild."""
+        self._cancel_registry_debounce()
+        if self._is_stopping or self.hass.is_stopping:
+            return
+
+        @callback
+        def _on_registry_debounce_expired(_now: Any) -> None:
+            self._unsub_registry_debounce = None
+            if self._is_stopping or self.hass.is_stopping:
+                return
+            self.rebuild_topology(initial=False, force_notify=False)
+
+        self._unsub_registry_debounce = async_call_later(
+            self.hass,
+            REGISTRY_REBUILD_DEBOUNCE_SECONDS,
+            _on_registry_debounce_expired,
+        )
+
     async def async_start(self) -> None:
         """Start topology indexing, state listeners, and lifecycle hooks."""
         self._is_stopping = False
@@ -596,7 +637,7 @@ class DynamicAreasManager:
                         for ident in (getattr(device, "identifiers", ()) or ())
                     ):
                         return
-            self.rebuild_topology(initial=False)
+            self._schedule_topology_rebuild()
 
         for event_name in (
             ar.EVENT_AREA_REGISTRY_UPDATED,
@@ -619,6 +660,7 @@ class DynamicAreasManager:
         def _on_ha_stop(_event: Event) -> None:
             self._unsub_ha_stop = None
             self._is_stopping = True
+            self._cancel_registry_debounce()
             for runtime in self.runtime_states.values():
                 runtime.cancel_timers()
 
@@ -633,9 +675,11 @@ class DynamicAreasManager:
     async def async_shutdown(self) -> None:
         """Unsubscribe all listeners and cancel all timers cleanly."""
         self._is_stopping = True
+        self._cancel_registry_debounce()
         if self._unsub_state_listener is not None:
             self._unsub_state_listener()
             self._unsub_state_listener = None
+        self._tracked_entity_ids = ()
         for unsub in self._unsub_registry_listeners:
             unsub()
         self._unsub_registry_listeners.clear()
@@ -650,8 +694,17 @@ class DynamicAreasManager:
         for runtime in self.runtime_states.values():
             runtime.cancel_timers()
 
-    def rebuild_topology(self, *, initial: bool = False) -> None:
+    def rebuild_topology(
+        self, *, initial: bool = False, force_notify: bool = True
+    ) -> None:
         """Rebuild House -> Floor -> Zone -> Area topology and refresh tracked listeners."""
+        self._cancel_registry_debounce()
+        previous_topology = self.topology
+        previous_runtime_snapshots = {
+            key: runtime.state_snapshot()
+            for key, runtime in self.runtime_states.items()
+        }
+
         raw_overrides = self.options.get(CONF_SCOPE_OVERRIDES, {})
         overrides_map = raw_overrides if isinstance(raw_overrides, Mapping) else {}
 
@@ -717,10 +770,29 @@ class DynamicAreasManager:
         self._resubscribe_state_listeners()
 
         if not initial:
-            for sync_cb in self._platform_sync_callbacks:
-                sync_cb()
-            async_dispatcher_send(self.hass, SIGNAL_REGISTRY_REBUILT)
-            for scope_key in self.topology.scopes:
+            topology_changed = self.topology != previous_topology
+            if force_notify or topology_changed:
+                for sync_cb in self._platform_sync_callbacks:
+                    sync_cb()
+                async_dispatcher_send(self.hass, SIGNAL_REGISTRY_REBUILT)
+
+            removed_scope_keys = [
+                scope_key
+                for scope_key in previous_topology.scopes
+                if scope_key not in self.topology.scopes
+            ]
+            if force_notify:
+                scopes_to_notify = list(self.topology.scopes.keys()) + removed_scope_keys
+            else:
+                scopes_to_notify = [
+                    scope_key
+                    for scope_key, scope in self.topology.scopes.items()
+                    if previous_topology.scopes.get(scope_key) != scope
+                    or previous_runtime_snapshots.get(scope_key)
+                    != self.get_runtime_state(scope_key).state_snapshot()
+                ] + removed_scope_keys
+
+            for scope_key in scopes_to_notify:
                 async_dispatcher_send(self.hass, f"{SIGNAL_SCOPE_UPDATED}_{scope_key}")
 
     def _compute_expected_unique_ids(self) -> set[str]:
@@ -823,12 +895,17 @@ class DynamicAreasManager:
         return sorted(tracked)
 
     def _resubscribe_state_listeners(self) -> None:
-        """Replace state change listener with the current set of tracked entity IDs."""
+        """Replace state change listener when the set of tracked entity IDs changes."""
+        tracked = self._collect_tracked_entity_ids()
+        tracked_tuple = tuple(tracked)
+        if self._unsub_state_listener is not None and tracked_tuple == self._tracked_entity_ids:
+            return
+
         if self._unsub_state_listener is not None:
             self._unsub_state_listener()
             self._unsub_state_listener = None
 
-        tracked = self._collect_tracked_entity_ids()
+        self._tracked_entity_ids = tracked_tuple
         if not tracked:
             return
 

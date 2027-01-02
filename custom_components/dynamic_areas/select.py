@@ -158,6 +158,10 @@ class DynamicAreasConfigSelect(DynamicAreasScopeEntity, SelectEntity):
             ATTR_INHERITED_FROM: resolved.inherited_from,
         }
 
+    def _compute_state_snapshot(self) -> tuple[Any, ...]:
+        """Return a comparable snapshot of select state and attributes."""
+        return (self.available, self.current_option, self.extra_state_attributes)
+
     async def async_select_option(self, option: str) -> None:
         """Persist selected option directly into entry.options."""
         await self.manager.async_set_option(

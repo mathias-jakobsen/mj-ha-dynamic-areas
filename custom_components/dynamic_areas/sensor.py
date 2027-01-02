@@ -179,3 +179,7 @@ class DynamicAreasAggregateSensor(DynamicAreasScopeEntity, SensorEntity):
             ATTR_SCOPE_TYPE: scope.scope_type if scope is not None else None,
             ATTR_SCOPE_ID: scope.scope_id if scope is not None else None,
         }
+
+    def _compute_state_snapshot(self) -> tuple[Any, ...]:
+        """Return a comparable snapshot of aggregate sensor state and attributes."""
+        return (self.available, self.native_value, self.extra_state_attributes)

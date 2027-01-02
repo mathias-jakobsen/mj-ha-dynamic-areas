@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
+from typing import Any
 import unittest
 
 from tests.ha_stubs import (
@@ -73,9 +74,12 @@ from custom_components.dynamic_areas.const import (  # noqa: E402
     GROUP_ROLE_ALL,
     HOUSE_SCOPE_KEY,
     NO_LUX_ALWAYS_DARK,
+    REGISTRY_REBUILD_DEBOUNCE_SECONDS,
     SERVICE_RECOMPUTE,
     SERVICE_RESET_PRESENCE_HOLD,
     SERVICE_SET_AUTO_LIGHTING,
+    SIGNAL_REGISTRY_REBUILT,
+    SIGNAL_SCOPE_UPDATED,
     SUBENTRY_TYPE_AREA_RULE,
     SUBENTRY_TYPE_ZONE,
     TURN_OFF_AUTOMATION_LIGHTS,
@@ -727,6 +731,181 @@ class TestManagerAndEntities(unittest.IsolatedAsyncioTestCase):
             self.hass.services.calls,
             [("light", "turn_off", {"entity_id": ["light.living_main"]})],
         )
+
+    async def test_registry_change_burst_is_debounced_and_only_notifies_changed_scopes(
+        self,
+    ) -> None:
+        from homeassistant.helpers import (
+            dispatcher as ha_dispatcher,
+            entity_registry as er,
+        )
+
+        dispatched_scopes: list[str] = []
+        rebuilt_count = 0
+
+        def _on_rebuilt() -> None:
+            nonlocal rebuilt_count
+            rebuilt_count += 1
+
+        ha_dispatcher.async_dispatcher_connect(
+            self.hass, SIGNAL_REGISTRY_REBUILT, _on_rebuilt
+        )
+        for scope_key in self.manager.topology.scopes:
+            ha_dispatcher.async_dispatcher_connect(
+                self.hass,
+                f"{SIGNAL_SCOPE_UPDATED}_{scope_key}",
+                lambda sk=scope_key: dispatched_scopes.append(sk),
+            )
+
+        self.hass.scheduled_callbacks.clear()
+
+        # Simulate bulk label deletion firing 50 entity_registry_updated events in one dispatch
+        for idx in range(50):
+            entity_id = f"sensor.bulk_unrelated_{idx}"
+            self.hass.entity_registry.add(
+                StubEntityEntry(entity_id=entity_id, area_id="living", platform="zha")
+            )
+            self.hass.bus.async_fire(
+                er.EVENT_ENTITY_REGISTRY_UPDATED,
+                {"action": "update", "entity_id": entity_id},
+            )
+
+        # Zero synchronous rebuilds or scope notifications during the burst
+        self.assertEqual(rebuilt_count, 0)
+        self.assertEqual(dispatched_scopes, [])
+
+        # Exactly one active debounce timer (49 earlier timers were cancelled)
+        debounce_timers = [
+            rec
+            for rec in self.hass.scheduled_callbacks
+            if rec[0] == REGISTRY_REBUILD_DEBOUNCE_SECONDS
+        ]
+        self.assertEqual(len(debounce_timers), 50)
+        active_debounce = [rec for rec in debounce_timers if not rec[2]]
+        self.assertEqual(len(active_debounce), 1)
+
+        # Firing the debounce timer with no topology change produces zero notifications
+        active_debounce[0][1](None)
+        self.assertEqual(rebuilt_count, 0)
+        self.assertEqual(dispatched_scopes, [])
+
+        # Now remove main_lights label on light.living_main and fire a burst
+        self.hass.scheduled_callbacks.clear()
+        living_main_entry = self.hass.entity_registry.async_get("light.living_main")
+        assert living_main_entry is not None
+        living_main_entry.labels.discard("main_lights")
+        for _ in range(10):
+            self.hass.bus.async_fire(
+                er.EVENT_ENTITY_REGISTRY_UPDATED,
+                {"action": "update", "entity_id": "light.living_main"},
+            )
+
+        active_debounce = [
+            rec
+            for rec in self.hass.scheduled_callbacks
+            if rec[0] == REGISTRY_REBUILD_DEBOUNCE_SECONDS and not rec[2]
+        ]
+        self.assertEqual(len(active_debounce), 1)
+        active_debounce[0][1](None)
+
+        # Only affected scopes (house, floor:ground, area:living) were notified; untouched rooms were skipped
+        self.assertEqual(rebuilt_count, 1)
+        self.assertEqual(
+            set(dispatched_scopes),
+            {HOUSE_SCOPE_KEY, "floor:ground", "area:living"},
+        )
+        self.assertNotIn("area:pantry", dispatched_scopes)
+        self.assertNotIn("area:wardrobe", dispatched_scopes)
+
+    async def test_registry_debounce_cancelled_on_direct_rebuild_and_shutdown(self) -> None:
+        from homeassistant.helpers import entity_registry as er
+
+        self.hass.scheduled_callbacks.clear()
+        self.hass.bus.async_fire(
+            er.EVENT_ENTITY_REGISTRY_UPDATED,
+            {"action": "update", "entity_id": "light.living_main"},
+        )
+        pending = [
+            rec
+            for rec in self.hass.scheduled_callbacks
+            if rec[0] == REGISTRY_REBUILD_DEBOUNCE_SECONDS and not rec[2]
+        ]
+        self.assertEqual(len(pending), 1)
+
+        # Explicit rebuild_topology cancels any obsolete pending debounce timer
+        self.manager.rebuild_topology(initial=False)
+        self.assertTrue(pending[0][2])
+
+        # Shutdown cancels any pending debounce timer cleanly
+        self.hass.scheduled_callbacks.clear()
+        self.hass.bus.async_fire(
+            er.EVENT_ENTITY_REGISTRY_UPDATED,
+            {"action": "update", "entity_id": "light.living_main"},
+        )
+        pending_after = [
+            rec
+            for rec in self.hass.scheduled_callbacks
+            if rec[0] == REGISTRY_REBUILD_DEBOUNCE_SECONDS and not rec[2]
+        ]
+        self.assertEqual(len(pending_after), 1)
+        await self.manager.async_shutdown()
+        self.assertTrue(pending_after[0][2])
+
+    async def test_scope_entity_skips_unchanged_state_writes(self) -> None:
+        write_counts: dict[str, int] = {}
+
+        def _attach_counter(entity: Any, label: str) -> None:
+            write_counts[label] = 0
+            entity.hass = self.hass
+
+            def _count_write() -> None:
+                write_counts[label] += 1
+
+            entity.async_write_ha_state = _count_write
+
+        occ_sensor = DynamicAreasOccupiedBinarySensor(self.manager, "area:living")
+        temp_sensor = DynamicAreasAggregateSensor(
+            self.manager, "area:living", AGGREGATE_SPECS[0]
+        )
+        light_group = DynamicAreasLightGroup(self.manager, "area:living", GROUP_ROLE_ALL)
+        clear_delay_num = DynamicAreasConfigNumber(
+            self.manager, "area:living", NUMBER_SPECS[0]
+        )
+
+        for entity, label in (
+            (occ_sensor, "occupied"),
+            (temp_sensor, "temperature"),
+            (light_group, "light_group"),
+            (clear_delay_num, "clear_delay"),
+        ):
+            _attach_counter(entity, label)
+            await entity.async_added_to_hass()
+
+        # Motion changes occupancy only -> only occupied binary sensor writes state
+        self.hass.states.async_set("binary_sensor.living_motion", "on", fire_event=True)
+        await asyncio.sleep(0.01)
+        self.assertEqual(write_counts["occupied"], 1)
+        self.assertEqual(write_counts["temperature"], 0)
+        self.assertEqual(write_counts["light_group"], 0)
+        self.assertEqual(write_counts["clear_delay"], 0)
+
+        # House clear_delay cascades -> only clear_delay number writes state
+        await self.manager.async_set_option(
+            HOUSE_SCOPE_KEY, CONF_CLEAR_DELAY_SECONDS, 90
+        )
+        self.assertEqual(write_counts["clear_delay"], 1)
+        self.assertEqual(write_counts["occupied"], 1)
+        self.assertEqual(write_counts["temperature"], 0)
+        self.assertEqual(write_counts["light_group"], 0)
+
+        # Member light turns on -> only light group writes state
+        self.hass.states.async_set(
+            "light.living_main", "on", {"brightness": 180}, fire_event=True
+        )
+        self.assertEqual(write_counts["light_group"], 1)
+        self.assertEqual(write_counts["occupied"], 1)
+        self.assertEqual(write_counts["temperature"], 0)
+        self.assertEqual(write_counts["clear_delay"], 1)
 
 
 if __name__ == "__main__":

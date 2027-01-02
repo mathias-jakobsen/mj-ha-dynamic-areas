@@ -106,6 +106,10 @@ class DynamicAreasConfigTime(DynamicAreasScopeEntity, TimeEntity):
             return parsed
         return parse_time_string(self._spec.default_time_str)
 
+    def _compute_state_snapshot(self) -> tuple[bool, time | None]:
+        """Return a comparable snapshot of time availability and value."""
+        return (self.available, self.native_value)
+
     async def async_set_value(self, value: time) -> None:
         """Persist time string directly into entry.options without reload."""
         formatted = value.strftime("%H:%M:%S")

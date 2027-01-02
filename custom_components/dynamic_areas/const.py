@@ -302,6 +302,9 @@ GROUP_KIND_SOFTWARE = "software"
 # Parent device walk guard
 MAX_PARENT_DEVICE_DEPTH = 6
 
+# Trailing-edge debounce delay for coalescing bulk HA registry update bursts
+REGISTRY_REBUILD_DEBOUNCE_SECONDS = 0.1
+
 # Light turn-on parameter keys that represent dimming/color adjustment
 LIGHT_ADJUSTMENT_KEYS: frozenset[str] = frozenset(
     {
