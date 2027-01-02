@@ -2,6 +2,18 @@
 
 All notable changes to Dynamic Areas are documented in this file.
 
+## [v1.2.0-beta01] - 2027-01-02
+
+### Added
+- **Label-driven keep-on entities and devices:** Added a hub-level **Keep-on label** option under **Labels and exclusions** (and **Reconfigure**) so labeled entities or devices (such as a TV) hold an already-occupied area or zone active without ever turning lights on by themselves, arming the normal clear delay once inactive while still allowing daylight turn-off (`became_bright`). Uses smart domain-aware active evaluation and prefers `media_player` entities when a multi-entity media device is labeled.
+- **Global turn-on-only trigger label:** Added a hub-level **Turn-on-only trigger label** option that discovers labeled `binary_sensor` and `input_boolean` triggers strictly within each entity's own area and owning zone (never inheriting area-level labels).
+
+### Changed
+- **Unified label-based turn-on-only configuration:** Replaced the per-scope `turn_on_only_entities` binding field on Zone and Area rule subentries with the global **Turn-on-only trigger label** option, silently pruning legacy `turn_on_only_entities` keys on reconfigure.
+
+### Fixed
+- **Home Assistant 2028.2.0 light constant deprecations:** Migrated `light.py` from deprecated `ATTR_*` imports to `LightEntityStateAttribute` and `LightEntityCapabilityAttribute` with a backwards-compatible fallback for Home Assistant 2026.3+.
+
 ## [v1.1.0] - 2026-12-30
 
 ### Added

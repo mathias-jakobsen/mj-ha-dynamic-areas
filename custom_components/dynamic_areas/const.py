@@ -41,6 +41,8 @@ CONF_EXCLUDE_HIDDEN = "exclude_hidden"
 CONF_MAIN_LIGHTS_LABEL = "main_lights_label"
 CONF_ACCENT_LIGHTS_LABEL = "accent_lights_label"
 CONF_NIGHT_LIGHTS_LABEL = "night_lights_label"
+CONF_TURN_ON_ONLY_LABEL = "turn_on_only_label"
+CONF_KEEP_ON_LABEL = "keep_on_label"
 CONF_CREATE_ROLE_LIGHT_GROUPS = "create_role_light_groups"
 
 CONF_SLEEP_ENTITY = "sleep_entity"
@@ -81,7 +83,7 @@ CONF_AREA_RULE_AREA_ID = "area_id"
 CONF_AUTO_LIGHTING_ENABLED = "auto_lighting_enabled"
 CONF_PRESENCE_HOLD = "presence_hold"
 CONF_BLOCK_IF_ANY_LIGHT_ON = "block_if_any_light_on"
-CONF_TURN_ON_ONLY_ENTITIES = "turn_on_only_entities"
+LEGACY_CONF_TURN_ON_ONLY_ENTITIES = "turn_on_only_entities"
 CONF_EXTRA_OCCUPANCY_ENTITIES = "extra_occupancy_entities"
 CONF_SCHEDULE_MODE = "schedule_mode"
 CONF_SCHEDULE_ENTITY = "schedule_entity"
@@ -89,12 +91,14 @@ CONF_ACTIVE_AFTER = "active_after"
 CONF_ACTIVE_BEFORE = "active_before"
 
 SCOPE_ENTITY_BINDING_KEYS: tuple[str, ...] = (
-    CONF_TURN_ON_ONLY_ENTITIES,
     CONF_EXTRA_OCCUPANCY_ENTITIES,
     CONF_PAUSE_ENTITY,
     CONF_PAUSE_STATES,
     CONF_SCHEDULE_ENTITY,
     CONF_EXCLUDED_ENTITIES,
+)
+LEGACY_SCOPE_BINDING_KEYS: tuple[str, ...] = (
+    LEGACY_CONF_TURN_ON_ONLY_ENTITIES,
 )
 
 # Enum values
@@ -225,6 +229,9 @@ ATTR_SOURCE_COUNT = "source_count"
 
 ATTR_IS_INHERITED = "is_inherited"
 ATTR_INHERITED_FROM = "inherited_from"
+ATTR_TURN_ON_ONLY_ENTITIES = "turn_on_only_entities"
+ATTR_KEEP_ON_ENTITIES = "keep_on_entities"
+ATTR_IS_KEEP_ON_ACTIVE = "is_keep_on_active"
 
 # Services
 SERVICE_RESET_PRESENCE_HOLD = "reset_presence_hold"
@@ -255,6 +262,38 @@ AGGREGATE_TYPES: tuple[str, ...] = (
 
 # Occupancy device classes
 OCCUPANCY_DEVICE_CLASSES: frozenset[str] = frozenset({"motion", "occupancy"})
+
+# Label-driven turn-on-only and keep-on discovery rules
+TURN_ON_ONLY_DOMAINS: frozenset[str] = frozenset({"binary_sensor", "input_boolean"})
+KEEP_ON_ALLOWED_DOMAINS: frozenset[str] = frozenset(
+    {
+        "media_player",
+        "binary_sensor",
+        "input_boolean",
+        "switch",
+        "remote",
+        "light",
+        "fan",
+        "humidifier",
+        "vacuum",
+        "cover",
+        "climate",
+        "timer",
+        "lock",
+        "person",
+        "device_tracker",
+        "siren",
+        "water_heater",
+    }
+)
+KEEP_ON_TV_DEVICE_CLASSES: frozenset[str] = frozenset({"tv", "receiver"})
+KEEP_ON_TV_ACTIVE_STATES: frozenset[str] = frozenset(
+    {"on", "playing", "paused", "buffering", "idle"}
+)
+KEEP_ON_SPEAKER_ACTIVE_STATES: frozenset[str] = frozenset({"playing", "buffering"})
+KEEP_ON_INACTIVE_STATES: frozenset[str] = frozenset(
+    {"off", "standby", "unknown", "unavailable", ""}
+)
 
 # Light group classification
 GROUP_KIND_HARDWARE = "hardware"

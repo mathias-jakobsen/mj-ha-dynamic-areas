@@ -25,9 +25,15 @@
           "main_lights_label": "Main lights label",
           "accent_lights_label": "Accent lights label",
           "night_lights_label": "Night lights label",
+          "turn_on_only_label": "Turn-on-only trigger label",
+          "keep_on_label": "Keep-on label",
           "excluded_floors": "Excluded floors",
           "excluded_areas": "Excluded areas",
           "exclude_hidden": "Exclude hidden entities"
+        },
+        "data_description": {
+          "turn_on_only_label": "Optional label for binary_sensor or input_boolean triggers (such as a door sensor) that turn lights on and immediately arm the normal clear delay.",
+          "keep_on_label": "Optional label for entities or devices (such as a TV) that never turn lights on, but hold an occupied area active while running."
         }
       }
     },
@@ -57,7 +63,6 @@
           "title": "Zone entity bindings (step 2 of 2)",
           "description": "Bind optional trigger, pause, schedule, or excluded entities for {zone_name}. Thresholds, darkness mode, sleep behavior, and time windows are adjusted directly on the zone's configuration entities.",
           "data": {
-            "turn_on_only_entities": "Turn-on-only trigger entities",
             "extra_occupancy_entities": "Additional occupancy entities",
             "pause_entity": "Local pause entity",
             "pause_states": "Local pause states",
@@ -78,7 +83,6 @@
           "title": "Zone entity bindings (step 2 of 2)",
           "description": "Update optional trigger, pause, schedule, or excluded entities for {zone_name}. Thresholds, darkness mode, sleep behavior, and time windows are adjusted directly on the zone's configuration entities.",
           "data": {
-            "turn_on_only_entities": "Turn-on-only trigger entities",
             "extra_occupancy_entities": "Additional occupancy entities",
             "pause_entity": "Local pause entity",
             "pause_states": "Local pause states",
@@ -114,7 +118,6 @@
           "title": "Area entity bindings (step 2 of 2)",
           "description": "Bind optional trigger, pause, schedule, or excluded entities for {area_name}. Everyday thresholds remain editable directly on the area's configuration entities.",
           "data": {
-            "turn_on_only_entities": "Turn-on-only trigger entities",
             "extra_occupancy_entities": "Additional occupancy entities",
             "pause_entity": "Local pause entity",
             "pause_states": "Local pause states",
@@ -126,7 +129,6 @@
           "title": "Reconfigure area rule",
           "description": "Update optional trigger, pause, schedule, or excluded entities for {area_name}.",
           "data": {
-            "turn_on_only_entities": "Turn-on-only trigger entities",
             "extra_occupancy_entities": "Additional occupancy entities",
             "pause_entity": "Local pause entity",
             "pause_states": "Local pause states",
@@ -152,24 +154,30 @@
         "title": "Dynamic Areas options",
         "description": "Choose which category of hub settings to configure. Per-zone and per-area entity bindings are edited directly on Zone and Area rule subentries.",
         "menu_options": {
-          "labels_exclusions": "Light labels and exclusions",
+          "labels_exclusions": "Labels and exclusions",
           "modes_sleep": "Sleep mode, pause, and presence hold",
           "aggregates_fallback": "Sensor aggregates and standalone fallback lighting"
         }
       },
       "labels_exclusions": {
-        "title": "Light labels and exclusions",
-        "description": "Map optional Home Assistant labels to light roles and exclude floors, areas, entities, or labels.",
+        "title": "Labels and exclusions",
+        "description": "Map optional Home Assistant labels to light roles, turn-on-only triggers, and keep-on entities or devices, and exclude floors, areas, entities, or labels.",
         "data": {
           "main_lights_label": "Main lights label",
           "accent_lights_label": "Accent lights label",
           "night_lights_label": "Night lights label",
+          "turn_on_only_label": "Turn-on-only trigger label",
+          "keep_on_label": "Keep-on label",
           "create_role_light_groups": "Create role light groups where labels match",
           "excluded_floors": "Excluded floors",
           "excluded_areas": "Excluded areas",
           "excluded_entities": "Excluded entities",
           "excluded_labels": "Excluded labels",
           "exclude_hidden": "Exclude hidden entities"
+        },
+        "data_description": {
+          "turn_on_only_label": "Optional label for binary_sensor or input_boolean triggers (such as a door sensor) that turn lights on and immediately arm the normal clear delay.",
+          "keep_on_label": "Optional label for entities or devices (such as a TV) that never turn lights on, but hold an occupied area active while running."
         }
       },
       "modes_sleep": {

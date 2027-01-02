@@ -217,6 +217,70 @@ class TestEngineAndRegistry(unittest.TestCase):
         self.assertEqual(topology.scopes["area:living"].temperature_entities, ("sensor.living_temp",))
         self.assertEqual(topology.scopes["zone:open_plan"].occupancy_entities, ("binary_sensor.living_motion",))
 
+    def test_turn_on_only_and_keep_on_label_scoping_and_device_filtering(self) -> None:
+        hass = StubHomeAssistant()
+        hass.floor_registry.add(StubFloorEntry(floor_id="ground", name="Ground floor", level=0))
+        # Area carries keep_on/turn_on_only labels to prove area labels are NEVER inherited
+        hass.area_registry.add(
+            StubAreaEntry(
+                id="living",
+                name="Living room",
+                floor_id="ground",
+                labels={"keep_on", "turn_on_only"},
+            )
+        )
+        hass.area_registry.add(StubAreaEntry(id="kitchen", name="Kitchen", floor_id="ground"))
+        hass.area_registry.add(StubAreaEntry(id="pantry", name="Pantry", floor_id="ground"))
+
+        # TV device labeled keep_on -> media_player should win over secondary remote/switch/sensor
+        hass.device_registry.add(StubDeviceEntry(id="dev_tv", area_id="living", labels={"keep_on"}))
+        hass.entity_registry.add(StubEntityEntry(entity_id="media_player.living_tv", device_id="dev_tv", platform="braviatv"))
+        hass.entity_registry.add(StubEntityEntry(entity_id="remote.living_tv", device_id="dev_tv", platform="braviatv"))
+        hass.entity_registry.add(StubEntityEntry(entity_id="switch.living_tv_power", device_id="dev_tv", platform="braviatv"))
+        hass.entity_registry.add(StubEntityEntry(entity_id="sensor.living_tv_state", device_id="dev_tv", platform="braviatv"))
+
+        # Unrelated entity in living (area has keep_on/turn_on_only, entity/device does NOT) -> ignored
+        hass.entity_registry.add(StubEntityEntry(entity_id="binary_sensor.living_unlabeled", area_id="living", device_class="door"))
+
+        # Global unassigned zone entity carrying keep_on -> must be ignored
+        hass.entity_registry.add(StubEntityEntry(entity_id="zone.supermarket", area_id=None, labels={"keep_on"}))
+
+        # Pantry door sensor labeled turn_on_only -> strictly scoped to area:pantry
+        hass.entity_registry.add(StubEntityEntry(entity_id="binary_sensor.pantry_door", area_id="pantry", device_class="door", labels={"turn_on_only"}))
+
+        # Direct entity keep_on on a switch in kitchen -> propagates into zone:open_plan only
+        hass.entity_registry.add(StubEntityEntry(entity_id="switch.kitchen_coffee", area_id="kitchen", labels={"keep_on"}))
+
+        topology = resolve_topology(
+            hass,
+            zones=[ZoneDefinition(zone_id="open_plan", name="Open plan", area_ids=("living", "kitchen"), icon="mdi:floor-plan")],
+            excluded_floors=frozenset(),
+            excluded_areas=frozenset(),
+            excluded_entities=frozenset(),
+            excluded_labels=frozenset(),
+            exclude_hidden=True,
+            role_labels={},
+            scope_excluded_entities={},
+            scope_extra_occupancy={},
+            turn_on_only_label="turn_on_only",
+            keep_on_label="keep_on",
+        )
+
+        # Living gets ONLY media_player.living_tv (no remote/switch/sensor, no area-label leak)
+        self.assertEqual(topology.scopes["area:living"].keep_on_entities, ("media_player.living_tv",))
+        self.assertEqual(topology.scopes["area:living"].turn_on_only_entities, ())
+
+        # Open plan zone gets living + kitchen keep_on only (never pantry or global zone)
+        self.assertEqual(
+            topology.scopes["zone:open_plan"].keep_on_entities,
+            ("media_player.living_tv", "switch.kitchen_coffee"),
+        )
+        self.assertEqual(topology.scopes["zone:open_plan"].turn_on_only_entities, ())
+
+        # Pantry gets ONLY pantry door turn_on_only and zero keep_on
+        self.assertEqual(topology.scopes["area:pantry"].turn_on_only_entities, ("binary_sensor.pantry_door",))
+        self.assertEqual(topology.scopes["area:pantry"].keep_on_entities, ())
+
 
 if __name__ == "__main__":
     unittest.main()

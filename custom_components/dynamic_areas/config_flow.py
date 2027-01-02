@@ -62,6 +62,7 @@ from .const import (
     CONF_FALLBACK_SLEEP_COLOR_TEMP_KELVIN,
     CONF_HUMIDITY_AGGREGATION,
     CONF_ILLUMINANCE_AGGREGATION,
+    CONF_KEEP_ON_LABEL,
     CONF_MAIN_LIGHTS_LABEL,
     CONF_NIGHT_LIGHTS_LABEL,
     CONF_PAUSE_ENTITY,
@@ -74,7 +75,7 @@ from .const import (
     CONF_SLEEP_STATES,
     CONF_SUN_ELEVATION_THRESHOLD,
     CONF_TEMPERATURE_AGGREGATION,
-    CONF_TURN_ON_ONLY_ENTITIES,
+    CONF_TURN_ON_ONLY_LABEL,
     CONF_ZONE_AREA_IDS,
     CONF_ZONE_ICON,
     CONF_ZONE_NAME,
@@ -98,6 +99,7 @@ from .const import (
     DEFAULT_TEMPERATURE_AGGREGATION,
     DEFAULT_ZONE_ICON,
     DOMAIN,
+    LEGACY_SCOPE_BINDING_KEYS,
     SCOPE_AREA,
     SCOPE_ENTITY_BINDING_KEYS,
     SCOPE_ZONE,
@@ -416,9 +418,6 @@ def _get_initial_scope_bindings(
 def _normalize_scope_entity_bindings(user_input: Mapping[str, Any]) -> dict[str, Any]:
     """Normalize submitted per-scope entity-binding fields."""
     return {
-        CONF_TURN_ON_ONLY_ENTITIES: list(
-            user_input.get(CONF_TURN_ON_ONLY_ENTITIES, [])
-        ),
         CONF_EXTRA_OCCUPANCY_ENTITIES: list(
             user_input.get(CONF_EXTRA_OCCUPANCY_ENTITIES, [])
         ),
@@ -447,7 +446,8 @@ def _prune_legacy_scope_bindings(
     legacy_scope = raw_overrides.get(scope_key)
     if not isinstance(legacy_scope, Mapping):
         return
-    if not any(key in legacy_scope for key in SCOPE_ENTITY_BINDING_KEYS):
+    prune_keys = SCOPE_ENTITY_BINDING_KEYS + LEGACY_SCOPE_BINDING_KEYS
+    if not any(key in legacy_scope for key in prune_keys):
         return
 
     updated_options = dict(entry.options)
@@ -457,7 +457,7 @@ def _prune_legacy_scope_bindings(
         if isinstance(val, Mapping)
     }
     scope_copy = overrides_copy.get(scope_key, {})
-    for key in SCOPE_ENTITY_BINDING_KEYS:
+    for key in prune_keys:
         scope_copy.pop(key, None)
     if scope_copy:
         overrides_copy[scope_key] = scope_copy
@@ -484,16 +484,11 @@ def _build_scope_entity_bindings_schema(
     local_pause_states = list(
         initial.get(CONF_PAUSE_STATES, DEFAULT_LOCAL_PAUSE_STATES)
     )
-    cur_turn_on_only = list(initial.get(CONF_TURN_ON_ONLY_ENTITIES, []))
     cur_extra_occ = list(initial.get(CONF_EXTRA_OCCUPANCY_ENTITIES, []))
     cur_pause = _normalize_optional_str(initial.get(CONF_PAUSE_ENTITY))
     cur_schedule = _normalize_optional_str(initial.get(CONF_SCHEDULE_ENTITY))
     cur_excluded = list(initial.get(CONF_EXCLUDED_ENTITIES, []))
 
-    turn_on_only_cfg: dict[str, Any] = {
-        "domain": ["binary_sensor", "input_boolean"],
-        "multiple": True,
-    }
     extra_occ_cfg: dict[str, Any] = {
         "domain": ["binary_sensor", "media_player", "input_boolean"],
         "multiple": True,
@@ -503,13 +498,6 @@ def _build_scope_entity_bindings_schema(
     excluded_cfg: dict[str, Any] = {"multiple": True}
 
     if member_areas:
-        turn_on_only_cfg["include_entities"] = _collect_scoped_entities(
-            hass,
-            member_areas,
-            domains=("binary_sensor", "input_boolean"),
-            include_unassigned=False,
-            always_include=cur_turn_on_only,
-        )
         extra_occ_cfg["include_entities"] = _collect_scoped_entities(
             hass,
             member_areas,
@@ -541,10 +529,6 @@ def _build_scope_entity_bindings_schema(
 
     return vol.Schema(
         {
-            vol.Optional(
-                CONF_TURN_ON_ONLY_ENTITIES,
-                default=cur_turn_on_only,
-            ): EntitySelector(EntitySelectorConfig(**turn_on_only_cfg)),
             vol.Optional(
                 CONF_EXTRA_OCCUPANCY_ENTITIES,
                 default=cur_extra_occ,
@@ -663,6 +647,12 @@ class DynamicAreasConfigFlow(ConfigFlow, domain=DOMAIN):
                     CONF_NIGHT_LIGHTS_LABEL: _normalize_optional_str(
                         user_input.get(CONF_NIGHT_LIGHTS_LABEL)
                     ),
+                    CONF_TURN_ON_ONLY_LABEL: _normalize_optional_str(
+                        user_input.get(CONF_TURN_ON_ONLY_LABEL)
+                    ),
+                    CONF_KEEP_ON_LABEL: _normalize_optional_str(
+                        user_input.get(CONF_KEEP_ON_LABEL)
+                    ),
                     CONF_EXCLUDED_FLOORS: list(user_input.get(CONF_EXCLUDED_FLOORS, [])),
                     CONF_EXCLUDED_AREAS: list(user_input.get(CONF_EXCLUDED_AREAS, [])),
                     CONF_EXCLUDE_HIDDEN: bool(
@@ -692,6 +682,16 @@ class DynamicAreasConfigFlow(ConfigFlow, domain=DOMAIN):
                     CONF_NIGHT_LIGHTS_LABEL, current.get(CONF_NIGHT_LIGHTS_LABEL)
                 ): _build_label_selector(
                     self.hass, current_values=current.get(CONF_NIGHT_LIGHTS_LABEL)
+                ),
+                _optional_field(
+                    CONF_TURN_ON_ONLY_LABEL, current.get(CONF_TURN_ON_ONLY_LABEL)
+                ): _build_label_selector(
+                    self.hass, current_values=current.get(CONF_TURN_ON_ONLY_LABEL)
+                ),
+                _optional_field(
+                    CONF_KEEP_ON_LABEL, current.get(CONF_KEEP_ON_LABEL)
+                ): _build_label_selector(
+                    self.hass, current_values=current.get(CONF_KEEP_ON_LABEL)
                 ),
                 vol.Optional(
                     CONF_EXCLUDED_FLOORS,
@@ -761,6 +761,12 @@ class DynamicAreasOptionsFlow(OptionsFlow):
                     CONF_NIGHT_LIGHTS_LABEL: _normalize_optional_str(
                         user_input.get(CONF_NIGHT_LIGHTS_LABEL)
                     ),
+                    CONF_TURN_ON_ONLY_LABEL: _normalize_optional_str(
+                        user_input.get(CONF_TURN_ON_ONLY_LABEL)
+                    ),
+                    CONF_KEEP_ON_LABEL: _normalize_optional_str(
+                        user_input.get(CONF_KEEP_ON_LABEL)
+                    ),
                     CONF_CREATE_ROLE_LIGHT_GROUPS: bool(
                         user_input.get(
                             CONF_CREATE_ROLE_LIGHT_GROUPS,
@@ -798,6 +804,16 @@ class DynamicAreasOptionsFlow(OptionsFlow):
                     CONF_NIGHT_LIGHTS_LABEL, current.get(CONF_NIGHT_LIGHTS_LABEL)
                 ): _build_label_selector(
                     self.hass, current_values=current.get(CONF_NIGHT_LIGHTS_LABEL)
+                ),
+                _optional_field(
+                    CONF_TURN_ON_ONLY_LABEL, current.get(CONF_TURN_ON_ONLY_LABEL)
+                ): _build_label_selector(
+                    self.hass, current_values=current.get(CONF_TURN_ON_ONLY_LABEL)
+                ),
+                _optional_field(
+                    CONF_KEEP_ON_LABEL, current.get(CONF_KEEP_ON_LABEL)
+                ): _build_label_selector(
+                    self.hass, current_values=current.get(CONF_KEEP_ON_LABEL)
                 ),
                 vol.Optional(
                     CONF_CREATE_ROLE_LIGHT_GROUPS,

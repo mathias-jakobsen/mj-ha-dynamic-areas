@@ -62,6 +62,7 @@ from .const import (
     CONF_FALLBACK_SLEEP_COLOR_TEMP_KELVIN,
     CONF_HUMIDITY_AGGREGATION,
     CONF_ILLUMINANCE_AGGREGATION,
+    CONF_KEEP_ON_LABEL,
     CONF_MAIN_LIGHTS_LABEL,
     CONF_NIGHT_LIGHTS_LABEL,
     CONF_PAUSE_ENTITY,
@@ -77,7 +78,7 @@ from .const import (
     CONF_SUN_ELEVATION_THRESHOLD,
     CONF_TEMPERATURE_AGGREGATION,
     CONF_TURN_OFF_SCOPE,
-    CONF_TURN_ON_ONLY_ENTITIES,
+    CONF_TURN_ON_ONLY_LABEL,
     CONF_ZONE_AREA_IDS,
     CONF_ZONE_ICON,
     CONF_ZONE_NAME,
@@ -115,6 +116,10 @@ from .const import (
     INHERITABLE_KEYS,
     INHERITABLE_NUMBER_KEYS,
     INHERITABLE_SELECT_KEYS,
+    KEEP_ON_INACTIVE_STATES,
+    KEEP_ON_SPEAKER_ACTIVE_STATES,
+    KEEP_ON_TV_ACTIVE_STATES,
+    KEEP_ON_TV_DEVICE_CLASSES,
     SCHEDULE_MODE_ALWAYS,
     SCHEDULE_MODE_ENTITY,
     SCHEDULE_MODE_TIME_WINDOW,
@@ -165,6 +170,7 @@ class ScopeRuntimeState:
 
     is_occupied: bool = False
     has_hold_occupancy: bool = False
+    has_keep_on: bool = False
     is_dark: bool | None = None
     clear_timer: CALLBACK_TYPE | None = None
     bright_timer: CALLBACK_TYPE | None = None
@@ -452,12 +458,18 @@ class DynamicAreasManager:
         return str(self.options.get(opt_key, default_method))
 
     def get_turn_on_only_entities(self, scope_key: str) -> tuple[str, ...]:
-        """Return configured turn-on-only trigger entities for scope_key."""
-        local = self._get_scope_override_map(scope_key)
-        raw = local.get(CONF_TURN_ON_ONLY_ENTITIES, ())
-        if isinstance(raw, (list, tuple, set)):
-            return tuple(str(eid) for eid in raw if isinstance(eid, str) and eid)
-        return ()
+        """Return resolved turn-on-only trigger entities for scope_key."""
+        scope = self.get_scope(scope_key)
+        if scope is None:
+            return ()
+        return scope.turn_on_only_entities
+
+    def get_keep_on_entities(self, scope_key: str) -> tuple[str, ...]:
+        """Return resolved keep-on entities for scope_key."""
+        scope = self.get_scope(scope_key)
+        if scope is None:
+            return ()
+        return scope.keep_on_entities
 
     async def async_set_option(
         self, scope_key: str, option_key: str, value: Any
@@ -684,6 +696,8 @@ class DynamicAreasManager:
             role_labels=role_labels,
             scope_excluded_entities=scope_excluded,
             scope_extra_occupancy=scope_extra_occ,
+            turn_on_only_label=self.options.get(CONF_TURN_ON_ONLY_LABEL) or None,
+            keep_on_label=self.options.get(CONF_KEEP_ON_LABEL) or None,
         )
 
         # Clean up runtime states for removed scopes
@@ -795,10 +809,11 @@ class DynamicAreasManager:
                 tracked.update(group.concrete_lights)
                 tracked.update(group.resolved_targets)
             tracked.update(scope.occupancy_entities)
+            tracked.update(scope.turn_on_only_entities)
+            tracked.update(scope.keep_on_entities)
             tracked.update(scope.temperature_entities)
             tracked.update(scope.humidity_entities)
             tracked.update(scope.illuminance_entities)
-            tracked.update(self.get_turn_on_only_entities(scope_key))
             local = self._get_scope_override_map(scope_key)
             if local.get(CONF_PAUSE_ENTITY):
                 tracked.add(str(local[CONF_PAUSE_ENTITY]))
@@ -881,16 +896,53 @@ class DynamicAreasManager:
         state = self.hass.states.get(entity_id)
         return state is not None and state.state in ACTIVE_BINARY_STATES
 
+    def _is_keep_on_entity_active(self, entity_id: str) -> bool:
+        """Return True if a keep-on entity is currently active using domain-aware rules."""
+        state = self.hass.states.get(entity_id)
+        if state is None:
+            return False
+        raw_state = str(state.state or "").lower()
+        if raw_state in KEEP_ON_INACTIVE_STATES:
+            return False
+
+        domain_name = entity_id.split(".", 1)[0]
+        if domain_name == "media_player":
+            device_class = str(state.attributes.get("device_class") or "").lower()
+            if device_class in KEEP_ON_TV_DEVICE_CLASSES:
+                return raw_state in KEEP_ON_TV_ACTIVE_STATES
+            return raw_state in KEEP_ON_SPEAKER_ACTIVE_STATES
+        if domain_name == "cover":
+            return raw_state in {"open", "opening"}
+        if domain_name == "vacuum":
+            return raw_state in {"cleaning", "returning"}
+        if domain_name == "climate":
+            return True
+        if domain_name == "timer":
+            return raw_state == "active"
+        if domain_name == "lock":
+            return raw_state == "unlocked"
+        if domain_name in ("person", "device_tracker"):
+            return raw_state == "home"
+        return raw_state == STATE_ON
+
     def _recompute_occupancy_initial(self, scope_key: str) -> None:
-        """Evaluate initial hold occupancy for scope_key without firing automations."""
+        """Evaluate initial hold occupancy and keep-on state without firing automations."""
         scope = self.get_scope(scope_key)
         if scope is None:
             return
         runtime = self.get_runtime_state(scope_key)
         has_hold = any(self._is_entity_active(eid) for eid in scope.occupancy_entities)
+        has_keep_on = any(
+            self._is_keep_on_entity_active(eid) for eid in scope.keep_on_entities
+        )
         runtime.has_hold_occupancy = has_hold
+        runtime.has_keep_on = has_keep_on
         if has_hold:
             runtime.is_occupied = True
+            if runtime.clear_timer is not None:
+                runtime.clear_timer()
+                runtime.clear_timer = None
+        elif runtime.is_occupied and has_keep_on:
             if runtime.clear_timer is not None:
                 runtime.clear_timer()
                 runtime.clear_timer = None
@@ -1082,11 +1134,16 @@ class DynamicAreasManager:
 
             # Turn-on-only triggers (edge transition to active)
             if (
-                entity_id in self.get_turn_on_only_entities(scope_key)
+                entity_id in scope.turn_on_only_entities
                 and new_val in ACTIVE_BINARY_STATES
                 and old_val not in ACTIVE_BINARY_STATES
             ):
                 self._handle_turn_on_only_trigger(scope_key)
+                did_update = True
+
+            # Keep-on entities (hold active occupancy without triggering turn-on)
+            if entity_id in scope.keep_on_entities:
+                self._handle_keep_on_change(scope_key)
                 did_update = True
 
             # Member light state changed (update smart group state + optional auto-reset hold)
@@ -1141,7 +1198,7 @@ class DynamicAreasManager:
                 return
             rt = self.get_runtime_state(sk)
             rt.clear_timer = None
-            if rt.has_hold_occupancy:
+            if rt.has_hold_occupancy or rt.has_keep_on:
                 return
             rt.is_occupied = False
             async_dispatcher_send(self.hass, f"{SIGNAL_SCOPE_UPDATED}_{sk}")
@@ -1174,7 +1231,25 @@ class DynamicAreasManager:
                 self.hass.async_create_task(
                     self._async_turn_on_scope(scope_key, reason="occupancy_detected")
                 )
-        elif runtime.is_occupied:
+        elif runtime.is_occupied and not runtime.has_keep_on:
+            self._schedule_clear_timer(scope_key)
+
+    def _handle_keep_on_change(self, scope_key: str) -> None:
+        """Handle keep-on entity updates: hold an occupied scope without triggering turn-on."""
+        scope = self.get_scope(scope_key)
+        if scope is None:
+            return
+        runtime = self.get_runtime_state(scope_key)
+        has_keep_on = any(
+            self._is_keep_on_entity_active(eid) for eid in scope.keep_on_entities
+        )
+        runtime.has_keep_on = has_keep_on
+
+        if has_keep_on:
+            if runtime.clear_timer is not None:
+                runtime.clear_timer()
+                runtime.clear_timer = None
+        elif runtime.is_occupied and not runtime.has_hold_occupancy:
             self._schedule_clear_timer(scope_key)
 
     def _handle_turn_on_only_trigger(self, scope_key: str) -> None:
@@ -1184,7 +1259,7 @@ class DynamicAreasManager:
             return
         runtime = self.get_runtime_state(scope_key)
         runtime.is_occupied = True
-        if not runtime.has_hold_occupancy:
+        if not runtime.has_hold_occupancy and not runtime.has_keep_on:
             self._schedule_clear_timer(scope_key)
         if scope.is_lighting_controller:
             self.hass.async_create_task(
@@ -1410,12 +1485,14 @@ class DynamicAreasManager:
                 },
                 "occupancy_entities": list(scope.occupancy_entities),
                 "turn_on_only_entities": list(self.get_turn_on_only_entities(scope_key)),
+                "keep_on_entities": list(self.get_keep_on_entities(scope_key)),
                 "temperature_entities": list(scope.temperature_entities),
                 "humidity_entities": list(scope.humidity_entities),
                 "illuminance_entities": list(scope.illuminance_entities),
                 "runtime": {
                     "is_occupied": runtime.is_occupied,
                     "has_hold_occupancy": runtime.has_hold_occupancy,
+                    "has_keep_on": runtime.has_keep_on,
                     "is_dark": runtime.is_dark,
                     "auto_lighting_enabled": self.is_auto_lighting_enabled(scope_key),
                     "presence_hold": self.is_presence_hold_active(scope_key),

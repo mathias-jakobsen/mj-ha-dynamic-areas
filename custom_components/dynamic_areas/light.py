@@ -5,16 +5,31 @@ from __future__ import annotations
 from statistics import mean
 from typing import Any
 
-from homeassistant.components.light import (
-    ATTR_BRIGHTNESS,
-    ATTR_COLOR_TEMP_KELVIN,
-    ATTR_HS_COLOR,
-    ATTR_MAX_COLOR_TEMP_KELVIN,
-    ATTR_MIN_COLOR_TEMP_KELVIN,
-    ATTR_RGB_COLOR,
-    ColorMode,
-    LightEntity,
-)
+try:
+    from homeassistant.components.light import (
+        ColorMode,
+        LightEntity,
+        LightEntityCapabilityAttribute,
+        LightEntityStateAttribute,
+    )
+
+    _STATE_BRIGHTNESS = LightEntityStateAttribute.BRIGHTNESS
+    _STATE_COLOR_TEMP_KELVIN = LightEntityStateAttribute.COLOR_TEMP_KELVIN
+    _STATE_HS_COLOR = LightEntityStateAttribute.HS_COLOR
+    _STATE_RGB_COLOR = LightEntityStateAttribute.RGB_COLOR
+    _CAP_MIN_COLOR_TEMP_KELVIN = LightEntityCapabilityAttribute.MIN_COLOR_TEMP_KELVIN
+    _CAP_MAX_COLOR_TEMP_KELVIN = LightEntityCapabilityAttribute.MAX_COLOR_TEMP_KELVIN
+    _CAP_SUPPORTED_COLOR_MODES = LightEntityCapabilityAttribute.SUPPORTED_COLOR_MODES
+except ImportError:
+    from homeassistant.components.light import ColorMode, LightEntity
+
+    _STATE_BRIGHTNESS = "brightness"
+    _STATE_COLOR_TEMP_KELVIN = "color_temp_kelvin"
+    _STATE_HS_COLOR = "hs_color"
+    _STATE_RGB_COLOR = "rgb_color"
+    _CAP_MIN_COLOR_TEMP_KELVIN = "min_color_temp_kelvin"
+    _CAP_MAX_COLOR_TEMP_KELVIN = "max_color_temp_kelvin"
+    _CAP_SUPPORTED_COLOR_MODES = "supported_color_modes"
 from homeassistant.const import STATE_ON
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -142,9 +157,9 @@ class DynamicAreasLightGroup(DynamicAreasScopeEntity, LightEntity):
     def brightness(self) -> int | None:
         """Return mean brightness of currently on dimmable member lights."""
         values = [
-            int(st.attributes[ATTR_BRIGHTNESS])
+            int(st.attributes[_STATE_BRIGHTNESS])
             for st in self._active_member_states()
-            if isinstance(st.attributes.get(ATTR_BRIGHTNESS), (int, float))
+            if isinstance(st.attributes.get(_STATE_BRIGHTNESS), (int, float))
         ]
         if not values:
             return None
@@ -154,9 +169,9 @@ class DynamicAreasLightGroup(DynamicAreasScopeEntity, LightEntity):
     def color_temp_kelvin(self) -> int | None:
         """Return mean color temperature (Kelvin) of currently on member lights."""
         values = [
-            int(st.attributes[ATTR_COLOR_TEMP_KELVIN])
+            int(st.attributes[_STATE_COLOR_TEMP_KELVIN])
             for st in self._active_member_states()
-            if isinstance(st.attributes.get(ATTR_COLOR_TEMP_KELVIN), (int, float))
+            if isinstance(st.attributes.get(_STATE_COLOR_TEMP_KELVIN), (int, float))
         ]
         if not values:
             return None
@@ -166,9 +181,9 @@ class DynamicAreasLightGroup(DynamicAreasScopeEntity, LightEntity):
     def min_color_temp_kelvin(self) -> int:
         """Return minimum Kelvin across group members."""
         mins = [
-            int(st.attributes[ATTR_MIN_COLOR_TEMP_KELVIN])
+            int(st.attributes[_CAP_MIN_COLOR_TEMP_KELVIN])
             for st in self._all_member_states()
-            if isinstance(st.attributes.get(ATTR_MIN_COLOR_TEMP_KELVIN), (int, float))
+            if isinstance(st.attributes.get(_CAP_MIN_COLOR_TEMP_KELVIN), (int, float))
         ]
         return min(mins) if mins else 2000
 
@@ -176,9 +191,9 @@ class DynamicAreasLightGroup(DynamicAreasScopeEntity, LightEntity):
     def max_color_temp_kelvin(self) -> int:
         """Return maximum Kelvin across group members."""
         maxs = [
-            int(st.attributes[ATTR_MAX_COLOR_TEMP_KELVIN])
+            int(st.attributes[_CAP_MAX_COLOR_TEMP_KELVIN])
             for st in self._all_member_states()
-            if isinstance(st.attributes.get(ATTR_MAX_COLOR_TEMP_KELVIN), (int, float))
+            if isinstance(st.attributes.get(_CAP_MAX_COLOR_TEMP_KELVIN), (int, float))
         ]
         return max(maxs) if maxs else 6500
 
@@ -186,10 +201,10 @@ class DynamicAreasLightGroup(DynamicAreasScopeEntity, LightEntity):
     def hs_color(self) -> tuple[float, float] | None:
         """Return average HS color of currently on color-capable member lights."""
         hs_list = [
-            st.attributes[ATTR_HS_COLOR]
+            st.attributes[_STATE_HS_COLOR]
             for st in self._active_member_states()
-            if isinstance(st.attributes.get(ATTR_HS_COLOR), (list, tuple))
-            and len(st.attributes[ATTR_HS_COLOR]) == 2
+            if isinstance(st.attributes.get(_STATE_HS_COLOR), (list, tuple))
+            and len(st.attributes[_STATE_HS_COLOR]) == 2
         ]
         if not hs_list:
             return None
@@ -202,10 +217,10 @@ class DynamicAreasLightGroup(DynamicAreasScopeEntity, LightEntity):
     def rgb_color(self) -> tuple[int, int, int] | None:
         """Return average RGB color of currently on RGB member lights."""
         rgb_list = [
-            st.attributes[ATTR_RGB_COLOR]
+            st.attributes[_STATE_RGB_COLOR]
             for st in self._active_member_states()
-            if isinstance(st.attributes.get(ATTR_RGB_COLOR), (list, tuple))
-            and len(st.attributes[ATTR_RGB_COLOR]) == 3
+            if isinstance(st.attributes.get(_STATE_RGB_COLOR), (list, tuple))
+            and len(st.attributes[_STATE_RGB_COLOR]) == 3
         ]
         if not rgb_list:
             return None
@@ -220,7 +235,7 @@ class DynamicAreasLightGroup(DynamicAreasScopeEntity, LightEntity):
         """Return combined supported color modes across member lights."""
         modes: set[ColorMode] = set()
         for state in self._all_member_states():
-            raw_modes = state.attributes.get("supported_color_modes") or ()
+            raw_modes = state.attributes.get(_CAP_SUPPORTED_COLOR_MODES) or ()
             for mode in raw_modes:
                 if mode in (ColorMode.RGB, "rgb"):
                     modes.add(ColorMode.RGB)

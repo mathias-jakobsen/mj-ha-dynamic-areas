@@ -14,8 +14,11 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import DynamicAreasConfigEntry
 from .const import (
     ATTR_ENTITY_ID,
+    ATTR_IS_KEEP_ON_ACTIVE,
+    ATTR_KEEP_ON_ENTITIES,
     ATTR_SCOPE_ID,
     ATTR_SCOPE_TYPE,
+    ATTR_TURN_ON_ONLY_ENTITIES,
     CONF_DARKNESS_MODE,
     CONF_DARK_THRESHOLD_HIGH,
     CONF_DARK_THRESHOLD_LOW,
@@ -82,10 +85,14 @@ class DynamicAreasOccupiedBinarySensor(DynamicAreasScopeEntity, BinarySensorEnti
         runtime = self.manager.get_runtime_state(self.scope_key)
         return {
             ATTR_ENTITY_ID: list(scope.occupancy_entities) if scope is not None else [],
-            "turn_on_only_entities": list(
+            ATTR_TURN_ON_ONLY_ENTITIES: list(
                 self.manager.get_turn_on_only_entities(self.scope_key)
             ),
+            ATTR_KEEP_ON_ENTITIES: list(
+                self.manager.get_keep_on_entities(self.scope_key)
+            ),
             "has_hold_occupancy": runtime.has_hold_occupancy,
+            ATTR_IS_KEEP_ON_ACTIVE: runtime.has_keep_on,
             ATTR_SCOPE_TYPE: scope.scope_type if scope is not None else None,
             ATTR_SCOPE_ID: scope.scope_id if scope is not None else None,
         }

@@ -25,9 +25,15 @@
           "main_lights_label": "Label til hovedlys",
           "accent_lights_label": "Label til hyggebelysning",
           "night_lights_label": "Label til natlys",
+          "turn_on_only_label": "Label til kun-tænd-triggere",
+          "keep_on_label": "Label til hold-tændt",
           "excluded_floors": "Udelukkede etager",
           "excluded_areas": "Udelukkede områder",
           "exclude_hidden": "Udeluk skjulte entiteter"
+        },
+        "data_description": {
+          "turn_on_only_label": "Valgfri label til binary_sensor- eller input_boolean-triggere (f.eks. en dørsensor), der tænder lyset og straks starter normal sluk-forsinkelse.",
+          "keep_on_label": "Valgfri label til entiteter eller enheder (f.eks. et TV), der aldrig tænder lyset selv, men fastholder et optaget område mens de er aktive."
         }
       }
     },
@@ -57,7 +63,6 @@
           "title": "Entiteter for zone (trin 2 af 2)",
           "description": "Kobl valgfrie trigger-, pause-, skema- eller udelukkede entiteter til {zone_name}. Grænser, mørketilstand, nattilstand og tidsvinduer justeres direkte på zonens konfigurationsentiteter.",
           "data": {
-            "turn_on_only_entities": "Kun-tænd trigger-entiteter",
             "extra_occupancy_entities": "Ekstra tilstedeværelses-entiteter",
             "pause_entity": "Lokal pause-entitet",
             "pause_states": "Lokale pause-tilstande",
@@ -78,7 +83,6 @@
           "title": "Entiteter for zone (trin 2 af 2)",
           "description": "Opdatér valgfrie trigger-, pause-, skema- eller udelukkede entiteter for {zone_name}. Grænser, mørketilstand, nattilstand og tidsvinduer justeres direkte på zonens konfigurationsentiteter.",
           "data": {
-            "turn_on_only_entities": "Kun-tænd trigger-entiteter",
             "extra_occupancy_entities": "Ekstra tilstedeværelses-entiteter",
             "pause_entity": "Lokal pause-entitet",
             "pause_states": "Lokale pause-tilstande",
@@ -114,7 +118,6 @@
           "title": "Entiteter for område (trin 2 af 2)",
           "description": "Kobl valgfrie trigger-, pause-, skema- eller udelukkede entiteter til {area_name}. Hverdagsgrænser justeres fortsat direkte på områdets konfigurationsentiteter.",
           "data": {
-            "turn_on_only_entities": "Kun-tænd trigger-entiteter",
             "extra_occupancy_entities": "Ekstra tilstedeværelses-entiteter",
             "pause_entity": "Lokal pause-entitet",
             "pause_states": "Lokale pause-tilstande",
@@ -126,7 +129,6 @@
           "title": "Redigér områderegel",
           "description": "Opdatér valgfrie trigger-, pause-, skema- eller udelukkede entiteter for {area_name}.",
           "data": {
-            "turn_on_only_entities": "Kun-tænd trigger-entiteter",
             "extra_occupancy_entities": "Ekstra tilstedeværelses-entiteter",
             "pause_entity": "Lokal pause-entitet",
             "pause_states": "Lokale pause-tilstande",
@@ -152,24 +154,30 @@
         "title": "Indstillinger for Dynamic Areas",
         "description": "Vælg hvilken kategori af hub-indstillinger du vil tilpasse. Entiteter for zoner og enkelte områder redigeres direkte på Zone- og Områderegel-subentries.",
         "menu_options": {
-          "labels_exclusions": "Lys-labels og udelukkelser",
+          "labels_exclusions": "Labels og udelukkelser",
           "modes_sleep": "Nattilstand, pause og hold tændt",
           "aggregates_fallback": "Sensoraggregater og valgfri fallback-belysning"
         }
       },
       "labels_exclusions": {
-        "title": "Lys-labels og udelukkelser",
-        "description": "Kobl valgfrie Home Assistant-labels til lysroller og udeluk etager, områder, entiteter eller labels.",
+        "title": "Labels og udelukkelser",
+        "description": "Kobl valgfrie Home Assistant-labels til lysroller, kun-tænd-triggere og hold-tændt-entiteter/enheder, samt udeluk etager, områder, entiteter eller labels.",
         "data": {
           "main_lights_label": "Label til hovedlys",
           "accent_lights_label": "Label til hyggebelysning",
           "night_lights_label": "Label til natlys",
+          "turn_on_only_label": "Label til kun-tænd-triggere",
+          "keep_on_label": "Label til hold-tændt",
           "create_role_light_groups": "Opret rolle-lysgrupper hvor labels matcher",
           "excluded_floors": "Udelukkede etager",
           "excluded_areas": "Udelukkede områder",
           "excluded_entities": "Udelukkede entiteter",
           "excluded_labels": "Udelukkede labels",
           "exclude_hidden": "Udeluk skjulte entiteter"
+        },
+        "data_description": {
+          "turn_on_only_label": "Valgfri label til binary_sensor- eller input_boolean-triggere (f.eks. en dørsensor), der tænder lyset og straks starter normal sluk-forsinkelse.",
+          "keep_on_label": "Valgfri label til entiteter eller enheder (f.eks. et TV), der aldrig tænder lyset selv, men fastholder et optaget område mens de er aktive."
         }
       },
       "modes_sleep": {

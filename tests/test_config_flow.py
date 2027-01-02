@@ -31,15 +31,17 @@ from custom_components.dynamic_areas.const import (  # noqa: E402
     CONF_EXCLUDED_ENTITIES,
     CONF_EXTRA_OCCUPANCY_ENTITIES,
     CONF_FALLBACK_LIGHTING_ENABLED,
+    CONF_KEEP_ON_LABEL,
     CONF_MAIN_LIGHTS_LABEL,
     CONF_PAUSE_ENTITY,
     CONF_PAUSE_STATES,
     CONF_SCOPE_OVERRIDES,
     CONF_SLEEP_ENTITY,
-    CONF_TURN_ON_ONLY_ENTITIES,
+    CONF_TURN_ON_ONLY_LABEL,
     CONF_ZONE_AREA_IDS,
     CONF_ZONE_NAME,
     DOMAIN,
+    LEGACY_CONF_TURN_ON_ONLY_ENTITIES,
     SUBENTRY_TYPE_AREA_RULE,
     SUBENTRY_TYPE_ZONE,
 )
@@ -55,6 +57,8 @@ class TestConfigAndSubentryFlows(unittest.IsolatedAsyncioTestCase):
         self.hass.label_registry.add(StubLabelEntry(label_id="main_lights", name="Main lights"))
         self.hass.label_registry.add(StubLabelEntry(label_id="accent_lights", name="Accent lights"))
         self.hass.label_registry.add(StubLabelEntry(label_id="night_lights", name="Night lights"))
+        self.hass.label_registry.add(StubLabelEntry(label_id="turn_on_only", name="Turn on only"))
+        self.hass.label_registry.add(StubLabelEntry(label_id="keep_on", name="Keep on"))
         self.hass.area_registry.add(StubAreaEntry(id="living", name="Living room", floor_id="ground"))
         self.hass.area_registry.add(StubAreaEntry(id="kitchen", name="Kitchen", floor_id="ground"))
         self.hass.area_registry.add(StubAreaEntry(id="entrance", name="Entrance", floor_id="ground"))
@@ -89,10 +93,17 @@ class TestConfigAndSubentryFlows(unittest.IsolatedAsyncioTestCase):
         reconf.hass = self.hass
         reconf._reconfigure_entry = entry
         result = await reconf.async_step_reconfigure(
-            {CONF_MAIN_LIGHTS_LABEL: "main_lights", CONF_EXCLUDED_AREAS: ["entrance"]}
+            {
+                CONF_MAIN_LIGHTS_LABEL: "main_lights",
+                CONF_TURN_ON_ONLY_LABEL: "turn_on_only",
+                CONF_KEEP_ON_LABEL: "keep_on",
+                CONF_EXCLUDED_AREAS: ["entrance"],
+            }
         )
         self.assertEqual(result["type"], "abort")
         self.assertEqual(result["reason"], "reconfigure_successful")
+        self.assertEqual(entry.options[CONF_TURN_ON_ONLY_LABEL], "turn_on_only")
+        self.assertEqual(entry.options[CONF_KEEP_ON_LABEL], "keep_on")
         self.assertEqual(entry.options[CONF_EXCLUDED_AREAS], ["entrance"])
 
         opts = DynamicAreasOptionsFlow()
@@ -105,6 +116,17 @@ class TestConfigAndSubentryFlows(unittest.IsolatedAsyncioTestCase):
             ["labels_exclusions", "modes_sleep", "aggregates_fallback"],
         )
         self.assertNotIn("scope_select", menu["menu_options"])
+
+        labels_res = await opts.async_step_labels_exclusions(
+            {
+                CONF_MAIN_LIGHTS_LABEL: "main_lights",
+                CONF_TURN_ON_ONLY_LABEL: "turn_on_only",
+                CONF_KEEP_ON_LABEL: "keep_on",
+            }
+        )
+        self.assertEqual(labels_res["type"], "create_entry")
+        self.assertEqual(labels_res["data"][CONF_TURN_ON_ONLY_LABEL], "turn_on_only")
+        self.assertEqual(labels_res["data"][CONF_KEEP_ON_LABEL], "keep_on")
 
         supported_subentries = DynamicAreasConfigFlow.async_get_supported_subentry_types(entry)
         self.assertEqual(
@@ -222,7 +244,7 @@ class TestConfigAndSubentryFlows(unittest.IsolatedAsyncioTestCase):
                 CONF_SCOPE_OVERRIDES: {
                     "area:entrance": {
                         CONF_CLEAR_DELAY_SECONDS: 120,
-                        CONF_TURN_ON_ONLY_ENTITIES: ["binary_sensor.entrance_door"],
+                        LEGACY_CONF_TURN_ON_ONLY_ENTITIES: ["binary_sensor.entrance_door"],
                     }
                 }
             },
@@ -248,15 +270,16 @@ class TestConfigAndSubentryFlows(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(step2["step_id"], "rules")
         created = await flow.async_step_rules(
             {
-                CONF_TURN_ON_ONLY_ENTITIES: ["binary_sensor.entrance_door"],
                 CONF_EXTRA_OCCUPANCY_ENTITIES: ["binary_sensor.entrance_presence"],
             }
         )
         self.assertEqual(created["type"], "create_entry")
         self.assertEqual(created["title"], "Entrance")
         self.assertEqual(created["data"][CONF_AREA_RULE_AREA_ID], "entrance")
+        self.assertNotIn(LEGACY_CONF_TURN_ON_ONLY_ENTITIES, created["data"])
         self.assertEqual(
-            created["data"][CONF_TURN_ON_ONLY_ENTITIES], ["binary_sensor.entrance_door"]
+            created["data"][CONF_EXTRA_OCCUPANCY_ENTITIES],
+            ["binary_sensor.entrance_presence"],
         )
         # Legacy binding pruned, live CONFIG clear_delay preserved
         self.assertEqual(
@@ -290,14 +313,13 @@ class TestConfigAndSubentryFlows(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reconf_form["step_id"], "reconfigure")
         reconf_done = await flow_reconf.async_step_reconfigure(
             {
-                CONF_TURN_ON_ONLY_ENTITIES: [],
                 CONF_PAUSE_ENTITY: "input_boolean.entrance_pause",
                 CONF_PAUSE_STATES: ["on"],
             }
         )
         self.assertEqual(reconf_done["type"], "abort")
         self.assertEqual(reconf_done["reason"], "reconfigure_successful")
-        self.assertEqual(rule_sub.data[CONF_TURN_ON_ONLY_ENTITIES], [])
+        self.assertNotIn(LEGACY_CONF_TURN_ON_ONLY_ENTITIES, rule_sub.data)
         self.assertEqual(rule_sub.data[CONF_PAUSE_ENTITY], "input_boolean.entrance_pause")
 
     async def test_scope_entity_pickers_filter_to_area_and_global_helpers(self) -> None:

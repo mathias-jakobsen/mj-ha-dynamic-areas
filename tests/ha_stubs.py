@@ -798,14 +798,21 @@ def install_ha_stubs() -> None:
         HS = "hs"
         RGB = "rgb"
 
+    class LightEntityStateAttribute:
+        BRIGHTNESS = "brightness"
+        COLOR_TEMP_KELVIN = "color_temp_kelvin"
+        HS_COLOR = "hs_color"
+        RGB_COLOR = "rgb_color"
+
+    class LightEntityCapabilityAttribute:
+        MIN_COLOR_TEMP_KELVIN = "min_color_temp_kelvin"
+        MAX_COLOR_TEMP_KELVIN = "max_color_temp_kelvin"
+        SUPPORTED_COLOR_MODES = "supported_color_modes"
+
     light_mod.ColorMode = ColorMode
     light_mod.LightEntity = Entity
-    light_mod.ATTR_BRIGHTNESS = "brightness"
-    light_mod.ATTR_COLOR_TEMP_KELVIN = "color_temp_kelvin"
-    light_mod.ATTR_HS_COLOR = "hs_color"
-    light_mod.ATTR_RGB_COLOR = "rgb_color"
-    light_mod.ATTR_MIN_COLOR_TEMP_KELVIN = "min_color_temp_kelvin"
-    light_mod.ATTR_MAX_COLOR_TEMP_KELVIN = "max_color_temp_kelvin"
+    light_mod.LightEntityStateAttribute = LightEntityStateAttribute
+    light_mod.LightEntityCapabilityAttribute = LightEntityCapabilityAttribute
 
     # Sensor
     class SensorDeviceClass:

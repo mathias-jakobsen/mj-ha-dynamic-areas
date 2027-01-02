@@ -29,12 +29,14 @@ from .const import (
     GROUP_ROLE_NIGHT,
     HOUSE_SCOPE_KEY,
     IGNORED_LIGHT_NAME_RE,
+    KEEP_ON_ALLOWED_DOMAINS,
     MAX_PARENT_DEVICE_DEPTH,
     OCCUPANCY_DEVICE_CLASSES,
     SCOPE_AREA,
     SCOPE_FLOOR,
     SCOPE_HOUSE,
     SCOPE_ZONE,
+    TURN_ON_ONLY_DOMAINS,
 )
 
 
@@ -85,6 +87,8 @@ class ScopeDefinition:
     temperature_entities: tuple[str, ...]
     humidity_entities: tuple[str, ...]
     illuminance_entities: tuple[str, ...]
+    turn_on_only_entities: tuple[str, ...] = ()
+    keep_on_entities: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -284,6 +288,8 @@ def resolve_topology(
     role_labels: Mapping[str, str | None],
     scope_excluded_entities: Mapping[str, frozenset[str]],
     scope_extra_occupancy: Mapping[str, tuple[str, ...]],
+    turn_on_only_label: str | None = None,
+    keep_on_label: str | None = None,
 ) -> ResolvedTopology:
     """Resolve the complete House -> Floor -> Zone -> Area topology from HA registries."""
     floor_reg = fr.async_get(hass)
@@ -351,6 +357,10 @@ def resolve_topology(
         for area in areas
     }
     area_occupancy: dict[str, list[str]] = {area.id: [] for area in areas}
+    area_turn_on_only: dict[str, list[str]] = {area.id: [] for area in areas}
+    area_keep_on_candidates: dict[
+        str, list[tuple[str, str | None, str, bool]]
+    ] = {area.id: [] for area in areas}
     area_temp: dict[str, list[str]] = {area.id: [] for area in areas}
     area_humidity: dict[str, list[str]] = {area.id: [] for area in areas}
     area_illuminance: dict[str, list[str]] = {area.id: [] for area in areas}
@@ -388,13 +398,37 @@ def resolve_topology(
             continue
 
         entry_labels = set(getattr(entry, "labels", ()) or ())
-        combined_labels = entry_labels | dev_labels | area_labels_map[effective_area_id]
+        entity_and_device_labels = entry_labels | dev_labels
+        combined_labels = entity_and_device_labels | area_labels_map[effective_area_id]
         if excluded_labels and (combined_labels & excluded_labels):
             continue
 
         domain_name = entity_id.split(".", 1)[0]
         state = hass.states.get(entity_id)
         attrs: Mapping[str, Any] = state.attributes if state is not None else {}
+
+        # Label-driven turn-on-only triggers (strictly entity/device labels, never area labels)
+        if (
+            turn_on_only_label
+            and turn_on_only_label in entity_and_device_labels
+            and domain_name in TURN_ON_ONLY_DOMAINS
+        ):
+            area_turn_on_only[effective_area_id].append(entity_id)
+
+        # Label-driven keep-on entities/devices (strictly entity/device labels, never area labels)
+        if (
+            keep_on_label
+            and keep_on_label in entity_and_device_labels
+            and domain_name in KEEP_ON_ALLOWED_DOMAINS
+        ):
+            area_keep_on_candidates[effective_area_id].append(
+                (
+                    entity_id,
+                    getattr(entry, "device_id", None),
+                    domain_name,
+                    keep_on_label in entry_labels,
+                )
+            )
 
         if domain_name == "light":
             if IGNORED_LIGHT_NAME_RE.search(entity_id):
@@ -434,6 +468,25 @@ def resolve_topology(
                 area_humidity[effective_area_id].append(entity_id)
             elif device_class == AGGREGATE_ILLUMINANCE:
                 area_illuminance[effective_area_id].append(entity_id)
+
+    # Smart device-level filtering for keep_on: when a device carries a media_player
+    # entity in the same area, prefer media_player entities over secondary switches/remotes
+    # unless a secondary entity was explicitly labeled at entity level.
+    area_keep_on: dict[str, list[str]] = {area.id: [] for area in areas}
+    for area_id, candidates in area_keep_on_candidates.items():
+        devices_with_media_player = {
+            dev_id
+            for _eid, dev_id, dom, _is_direct in candidates
+            if dev_id and dom == "media_player"
+        }
+        for cand_entity_id, cand_device_id, cand_domain, is_direct_label in candidates:
+            if (
+                is_direct_label
+                or not cand_device_id
+                or cand_device_id not in devices_with_media_player
+                or cand_domain == "media_player"
+            ):
+                area_keep_on[area_id].append(cand_entity_id)
 
     def _build_light_groups_for_areas(
         scope_key: str, member_area_ids: tuple[str, ...]
@@ -514,6 +567,12 @@ def resolve_topology(
             area_occupancy,
             scope_extra_occupancy.get(HOUSE_SCOPE_KEY, ()),
         ),
+        turn_on_only_entities=_collect_sensors(
+            HOUSE_SCOPE_KEY, all_area_ids, area_turn_on_only
+        ),
+        keep_on_entities=_collect_sensors(
+            HOUSE_SCOPE_KEY, all_area_ids, area_keep_on
+        ),
         temperature_entities=_collect_sensors(HOUSE_SCOPE_KEY, all_area_ids, area_temp),
         humidity_entities=_collect_sensors(HOUSE_SCOPE_KEY, all_area_ids, area_humidity),
         illuminance_entities=_collect_sensors(
@@ -546,6 +605,12 @@ def resolve_topology(
                 area_occupancy,
                 scope_extra_occupancy.get(floor_key, ()),
             ),
+            turn_on_only_entities=_collect_sensors(
+                floor_key, floor_areas, area_turn_on_only
+            ),
+            keep_on_entities=_collect_sensors(
+                floor_key, floor_areas, area_keep_on
+            ),
             temperature_entities=_collect_sensors(floor_key, floor_areas, area_temp),
             humidity_entities=_collect_sensors(floor_key, floor_areas, area_humidity),
             illuminance_entities=_collect_sensors(
@@ -576,6 +641,12 @@ def resolve_topology(
             light_groups=_build_light_groups_for_areas(zone_key, zone.area_ids),
             occupancy_entities=_collect_sensors(
                 zone_key, zone.area_ids, area_occupancy, tuple(zone_extra)
+            ),
+            turn_on_only_entities=_collect_sensors(
+                zone_key, zone.area_ids, area_turn_on_only
+            ),
+            keep_on_entities=_collect_sensors(
+                zone_key, zone.area_ids, area_keep_on
             ),
             temperature_entities=_collect_sensors(zone_key, zone.area_ids, area_temp),
             humidity_entities=_collect_sensors(zone_key, zone.area_ids, area_humidity),
@@ -613,6 +684,12 @@ def resolve_topology(
                 area_tuple,
                 area_occupancy,
                 scope_extra_occupancy.get(area_key, ()),
+            ),
+            turn_on_only_entities=_collect_sensors(
+                area_key, area_tuple, area_turn_on_only
+            ),
+            keep_on_entities=_collect_sensors(
+                area_key, area_tuple, area_keep_on
             ),
             temperature_entities=_collect_sensors(area_key, area_tuple, area_temp),
             humidity_entities=_collect_sensors(area_key, area_tuple, area_humidity),

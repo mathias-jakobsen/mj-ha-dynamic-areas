@@ -41,6 +41,8 @@ from custom_components.dynamic_areas.const import (  # noqa: E402
     ATTR_IS_DYNAMIC_AREAS_AGGREGATE,
     ATTR_IS_DYNAMIC_AREAS_GROUP,
     ATTR_IS_INHERITED,
+    ATTR_IS_KEEP_ON_ACTIVE,
+    ATTR_KEEP_ON_ENTITIES,
     CONF_ACTIVE_AFTER,
     CONF_ACTIVE_BEFORE,
     CONF_AREA_RULE_AREA_ID,
@@ -52,6 +54,7 @@ from custom_components.dynamic_areas.const import (  # noqa: E402
     CONF_EXCLUDED_ENTITIES,
     CONF_EXTRA_OCCUPANCY_ENTITIES,
     CONF_FALLBACK_LIGHTING_ENABLED,
+    CONF_KEEP_ON_LABEL,
     CONF_MAIN_LIGHTS_LABEL,
     CONF_NIGHT_LIGHTS_LABEL,
     CONF_NO_LUX_BEHAVIOR,
@@ -63,7 +66,7 @@ from custom_components.dynamic_areas.const import (  # noqa: E402
     CONF_SLEEP_ENTITY,
     CONF_SLEEP_STATES,
     CONF_TURN_OFF_SCOPE,
-    CONF_TURN_ON_ONLY_ENTITIES,
+    CONF_TURN_ON_ONLY_LABEL,
     CONF_ZONE_AREA_IDS,
     CONF_ZONE_NAME,
     DOMAIN,
@@ -132,7 +135,28 @@ class TestManagerAndEntities(unittest.IsolatedAsyncioTestCase):
 
         # Sensors
         self.hass.entity_registry.add(StubEntityEntry(entity_id="binary_sensor.living_motion", area_id="living", device_class="motion"))
-        self.hass.entity_registry.add(StubEntityEntry(entity_id="binary_sensor.pantry_door", area_id="pantry", device_class="door"))
+        self.hass.entity_registry.add(
+            StubEntityEntry(
+                entity_id="binary_sensor.pantry_door",
+                area_id="pantry",
+                device_class="door",
+                labels={"turn_on_only"},
+            )
+        )
+        self.hass.entity_registry.add(
+            StubEntityEntry(
+                entity_id="media_player.living_tv",
+                area_id="living",
+                labels={"keep_on"},
+            )
+        )
+        self.hass.entity_registry.add(
+            StubEntityEntry(
+                entity_id="media_player.living_speaker",
+                area_id="living",
+                labels={"keep_on"},
+            )
+        )
         self.hass.entity_registry.add(StubEntityEntry(entity_id="binary_sensor.wardrobe_motion", area_id="wardrobe", device_class="motion"))
         self.hass.entity_registry.add(StubEntityEntry(entity_id="sensor.living_lux_1", area_id="living", device_class="illuminance"))
         self.hass.entity_registry.add(StubEntityEntry(entity_id="sensor.living_lux_2", area_id="living", device_class="illuminance"))
@@ -141,6 +165,8 @@ class TestManagerAndEntities(unittest.IsolatedAsyncioTestCase):
 
         self.hass.states.async_set("binary_sensor.living_motion", "off", fire_event=False)
         self.hass.states.async_set("binary_sensor.pantry_door", "off", fire_event=False)
+        self.hass.states.async_set("media_player.living_tv", "off", {"device_class": "tv"}, fire_event=False)
+        self.hass.states.async_set("media_player.living_speaker", "idle", {"device_class": "speaker"}, fire_event=False)
         self.hass.states.async_set("binary_sensor.wardrobe_motion", "off", fire_event=False)
         self.hass.states.async_set("sensor.living_lux_1", "80", fire_event=False)
         self.hass.states.async_set("sensor.living_lux_2", "120", fire_event=False)
@@ -153,6 +179,8 @@ class TestManagerAndEntities(unittest.IsolatedAsyncioTestCase):
             options={
                 CONF_MAIN_LIGHTS_LABEL: "main_lights",
                 CONF_NIGHT_LIGHTS_LABEL: "night_lights",
+                CONF_TURN_ON_ONLY_LABEL: "turn_on_only",
+                CONF_KEEP_ON_LABEL: "keep_on",
                 CONF_SLEEP_ENTITY: "input_select.house_mode",
                 CONF_SLEEP_STATES: ["Night"],
                 CONF_SLEEP_CROSSOVER: True,
@@ -163,9 +191,6 @@ class TestManagerAndEntities(unittest.IsolatedAsyncioTestCase):
                 CONF_NO_LUX_BEHAVIOR: NO_LUX_ALWAYS_DARK,
                 CONF_FALLBACK_LIGHTING_ENABLED: False,
                 CONF_SCOPE_OVERRIDES: {
-                    "area:pantry": {
-                        CONF_TURN_ON_ONLY_ENTITIES: ["binary_sensor.pantry_door"],
-                    },
                     "area:wardrobe": {
                         CONF_TURN_OFF_SCOPE: TURN_OFF_AUTOMATION_LIGHTS,
                     },
@@ -306,16 +331,17 @@ class TestManagerAndEntities(unittest.IsolatedAsyncioTestCase):
         )
         self.hass.states.async_set("light.pantry_ceiling", "on", fire_event=True)
 
-        # Clear timer expires while door is STILL open -> turns light off cleanly
+        # Clear timer expires across area:pantry, floor:ground, and house while door is STILL open
         self.hass.services.calls.clear()
         clear_timers = [rec for rec in self.hass.scheduled_callbacks if rec[0] == 60 and not rec[2]]
-        self.assertEqual(len(clear_timers), 1)
-        clear_timers[0][1](None)
+        self.assertEqual(len(clear_timers), 3)
+        for timer_rec in clear_timers:
+            timer_rec[1](None)
         await asyncio.sleep(0.01)
         self.assertFalse(occ_sensor.is_on)
         self.assertEqual(
-            self.hass.services.calls[0],
-            ("light", "turn_off", {"entity_id": ["light.pantry_ceiling"]}),
+            self.hass.services.calls,
+            [("light", "turn_off", {"entity_id": ["light.pantry_ceiling"]})],
         )
 
     async def test_cascading_config_entities_reset_and_presence_hold_auto_reset(self) -> None:
@@ -557,13 +583,13 @@ class TestManagerAndEntities(unittest.IsolatedAsyncioTestCase):
             )
 
     async def test_area_rule_and_zone_subentry_bindings_precedence(self) -> None:
-        # Pantry starts with legacy scope_overrides turn_on_only_entities=["binary_sensor.pantry_door"]
+        # Pantry discovers binary_sensor.pantry_door via turn_on_only label
         self.assertEqual(
             self.manager.get_turn_on_only_entities("area:pantry"),
             ("binary_sensor.pantry_door",),
         )
 
-        # Attach an Area rule subentry for pantry clearing turn_on_only_entities and adding pause + exclusion
+        # Attach an Area rule subentry for pantry adding extra occupancy, pause, and light exclusion
         self.hass.states.async_set("input_boolean.pantry_pause", "on", fire_event=False)
         self.entry.subentries["rule_pantry"] = StubConfigSubentry(
             subentry_id="rule_pantry",
@@ -571,7 +597,6 @@ class TestManagerAndEntities(unittest.IsolatedAsyncioTestCase):
             title="Pantry",
             data={
                 CONF_AREA_RULE_AREA_ID: "pantry",
-                CONF_TURN_ON_ONLY_ENTITIES: [],
                 CONF_EXTRA_OCCUPANCY_ENTITIES: ["binary_sensor.pantry_door"],
                 CONF_PAUSE_ENTITY: "input_boolean.pantry_pause",
                 CONF_PAUSE_STATES: ["on"],
@@ -580,8 +605,11 @@ class TestManagerAndEntities(unittest.IsolatedAsyncioTestCase):
         )
         self.manager.rebuild_topology(initial=False)
 
-        # Subentry strictly wins over legacy scope_overrides for entity-binding keys
-        self.assertEqual(self.manager.get_turn_on_only_entities("area:pantry"), ())
+        # Label-discovered turn-on-only remains active while subentry bindings apply cleanly
+        self.assertEqual(
+            self.manager.get_turn_on_only_entities("area:pantry"),
+            ("binary_sensor.pantry_door",),
+        )
         self.assertTrue(self.manager.is_scope_paused("area:pantry"))
         pantry_scope = self.manager.get_scope("area:pantry")
         assert pantry_scope is not None
@@ -619,6 +647,85 @@ class TestManagerAndEntities(unittest.IsolatedAsyncioTestCase):
         self.assertIn(
             "light.living_accent",
             zone_scope.light_groups[GROUP_ROLE_ALL].resolved_targets,
+        )
+
+    async def test_keep_on_holds_occupancy_without_triggering_turn_on(self) -> None:
+        occ_sensor = DynamicAreasOccupiedBinarySensor(self.manager, "area:living")
+        self.assertEqual(
+            occ_sensor.extra_state_attributes[ATTR_KEEP_ON_ENTITIES],
+            ["media_player.living_speaker", "media_player.living_tv"],
+        )
+        self.assertFalse(occ_sensor.extra_state_attributes[ATTR_IS_KEEP_ON_ACTIVE])
+
+        # 1. TV turns on (idle on Google TV menu) while room is VACANT -> does NOT turn on lights or mark occupied
+        self.hass.services.calls.clear()
+        self.hass.states.async_set("media_player.living_tv", "idle", {"device_class": "tv"}, fire_event=True)
+        await asyncio.sleep(0.01)
+        self.assertFalse(occ_sensor.is_on)
+        self.assertTrue(occ_sensor.extra_state_attributes[ATTR_IS_KEEP_ON_ACTIVE])
+        self.assertEqual(self.hass.services.calls, [])
+
+        # 2. Person enters -> motion triggers turn-on even though TV was already on
+        self.hass.states.async_set("binary_sensor.living_motion", "on", fire_event=True)
+        await asyncio.sleep(0.01)
+        self.assertTrue(occ_sensor.is_on)
+        self.assertEqual(
+            self.hass.services.calls,
+            [("light", "turn_on", {"entity_id": ["light.living_main"]})],
+        )
+        self.hass.states.async_set("light.living_main", "on", fire_event=False)
+
+        # 3. Motion clears while TV stays on (paused) -> NO clear timer armed, room stays occupied
+        self.hass.services.calls.clear()
+        self.hass.scheduled_callbacks.clear()
+        self.hass.states.async_set("media_player.living_tv", "paused", {"device_class": "tv"}, fire_event=True)
+        self.hass.states.async_set("binary_sensor.living_motion", "off", fire_event=True)
+        await asyncio.sleep(0.01)
+        self.assertTrue(occ_sensor.is_on)
+        clear_timers = [rec for rec in self.hass.scheduled_callbacks if rec[0] == 60 and not rec[2]]
+        self.assertEqual(clear_timers, [])
+
+        # 4. Speaker idle/paused does NOT count as active; TV turns off -> arms normal clear_delay (area, floor, house)
+        self.hass.states.async_set("media_player.living_speaker", "paused", {"device_class": "speaker"}, fire_event=True)
+        self.hass.states.async_set("media_player.living_tv", "off", {"device_class": "tv"}, fire_event=True)
+        await asyncio.sleep(0.01)
+        self.assertFalse(occ_sensor.extra_state_attributes[ATTR_IS_KEEP_ON_ACTIVE])
+        self.assertTrue(occ_sensor.is_on)
+        clear_timers = [rec for rec in self.hass.scheduled_callbacks if rec[0] == 60 and not rec[2]]
+        self.assertEqual(len(clear_timers), 3)
+
+        # 5. Clear timers expire -> room becomes vacant and only lighting controller turns lights off
+        for timer_rec in clear_timers:
+            timer_rec[1](None)
+        await asyncio.sleep(0.01)
+        self.assertFalse(occ_sensor.is_on)
+        self.assertEqual(
+            self.hass.services.calls,
+            [("light", "turn_off", {"entity_id": ["light.living_main"]})],
+        )
+
+        # 6. While occupied + TV active, became_bright STILL turns lights off
+        self.hass.services.calls.clear()
+        self.hass.scheduled_callbacks.clear()
+        self.hass.states.async_set("binary_sensor.living_motion", "on", fire_event=True)
+        await asyncio.sleep(0.01)
+        self.hass.states.async_set("light.living_main", "on", fire_event=False)
+        self.hass.states.async_set("media_player.living_tv", "playing", {"device_class": "tv"}, fire_event=True)
+        self.hass.states.async_set("binary_sensor.living_motion", "off", fire_event=True)
+        await asyncio.sleep(0.01)
+        self.hass.services.calls.clear()
+
+        self.hass.states.async_set("sensor.living_lux_1", "500", fire_event=True)
+        self.hass.states.async_set("sensor.living_lux_2", "500", fire_event=True)
+        await asyncio.sleep(0.01)
+        bright_timers = [rec for rec in self.hass.scheduled_callbacks if rec[0] == 120 and not rec[2]]
+        self.assertEqual(len(bright_timers), 3)
+        for timer_rec in bright_timers:
+            timer_rec[1](None)
+        await asyncio.sleep(0.01)
+        self.assertEqual(
+            self.hass.services.calls,
+            [("light", "turn_off", {"entity_id": ["light.living_main"]})],
         )
 
 
